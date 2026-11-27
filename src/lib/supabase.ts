@@ -1,5 +1,5 @@
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
-import { Project, Category, UserProfile, SiteSetting, ProjectStatus } from '../types/cms';
+import { Project, Category, UserProfile, WebsiteContentItem, SocialLinkItem } from '../types/cms';
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || '';
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY || '';
@@ -45,6 +45,7 @@ export async function fetchPublishedProjects(): Promise<Project[]> {
     `)
     .eq('is_published', true)
     .eq('status', 'published')
+    .is('archived_at', null)
     .order('sort_order', { ascending: true })
     .order('created_at', { ascending: false });
 
@@ -56,16 +57,21 @@ export async function fetchPublishedProjects(): Promise<Project[]> {
   return (data as Project[]) || [];
 }
 
-export async function fetchAllCategories(): Promise<Category[]> {
+export async function fetchAllCategories(includeInactive = false): Promise<Category[]> {
   if (!isSupabaseConfigured()) {
     return [];
   }
 
-  const { data, error } = await supabase
+  let query = supabase
     .from('categories')
     .select('*')
-    .eq('is_active', true)
     .order('sort_order', { ascending: true });
+
+  if (!includeInactive) {
+    query = query.eq('is_active', true);
+  }
+
+  const { data, error } = await query;
 
   if (error) {
     console.warn('[Supabase] fetchAllCategories error:', error.message);
@@ -95,6 +101,7 @@ export async function fetchAdminProjects(): Promise<Project[]> {
       *,
       category:categories!projects_category_id_fkey(*)
     `)
+    .order('sort_order', { ascending: true })
     .order('created_at', { ascending: false });
 
   if (error) throw error;
@@ -117,6 +124,47 @@ export async function fetchModeratorSubmissions(userId: string): Promise<Project
   return (data as Project[]) || [];
 }
 
+export async function fetchWebsiteContent(): Promise<Record<string, WebsiteContentItem>> {
+  if (!isSupabaseConfigured()) return {};
+
+  const { data, error } = await supabase
+    .from('website_content')
+    .select('*');
+
+  if (error) {
+    console.warn('[Supabase] fetchWebsiteContent error:', error.message);
+    return {};
+  }
+
+  const map: Record<string, WebsiteContentItem> = {};
+  (data as WebsiteContentItem[] || []).forEach((item) => {
+    map[item.content_key] = item;
+  });
+  return map;
+}
+
+export async function fetchSocialLinks(includeInactive = false): Promise<SocialLinkItem[]> {
+  if (!isSupabaseConfigured()) return [];
+
+  let query = supabase
+    .from('social_links')
+    .select('*')
+    .order('sort_order', { ascending: true });
+
+  if (!includeInactive) {
+    query = query.eq('is_active', true);
+  }
+
+  const { data, error } = await query;
+
+  if (error) {
+    console.warn('[Supabase] fetchSocialLinks error:', error.message);
+    return [];
+  }
+
+  return (data as SocialLinkItem[]) || [];
+}
+
 export async function getUserProfile(userId: string): Promise<UserProfile | null> {
   if (!isSupabaseConfigured()) return null;
 
@@ -133,3 +181,4 @@ export async function getUserProfile(userId: string): Promise<UserProfile | null
 
   return data as UserProfile;
 }
+

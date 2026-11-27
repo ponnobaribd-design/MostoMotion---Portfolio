@@ -5,6 +5,8 @@ import OverviewTab from './OverviewTab';
 import ProjectManagerTab from './ProjectManagerTab';
 import CategoryManagerTab from './CategoryManagerTab';
 import SubmissionsTab from './SubmissionsTab';
+import WebsiteContentTab from './WebsiteContentTab';
+import SocialLinksTab from './SocialLinksTab';
 import MediaManagerTab from './MediaManagerTab';
 import SettingsTab from './SettingsTab';
 
@@ -27,6 +29,8 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({ onBackToPublic }) => {
       icon: 'fa-bell',
       badge: pendingProjects.length > 0 ? pendingProjects.length : undefined,
     },
+    { id: 'content', label: 'Website Content', icon: 'fa-sliders' },
+    { id: 'social', label: 'Social Links', icon: 'fa-share-nodes' },
     { id: 'media', label: 'Media Tester', icon: 'fa-photo-film' },
     { id: 'settings', label: 'Settings', icon: 'fa-gear' },
   ];
@@ -114,6 +118,8 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({ onBackToPublic }) => {
           {activeTab === 'projects' && <ProjectManagerTab />}
           {activeTab === 'categories' && <CategoryManagerTab />}
           {activeTab === 'submissions' && <SubmissionsTab />}
+          {activeTab === 'content' && <WebsiteContentTab onPreviewLiveSite={onBackToPublic} />}
+          {activeTab === 'social' && <SocialLinksTab />}
           {activeTab === 'media' && <MediaManagerTab />}
           {activeTab === 'settings' && <SettingsTab />}
         </main>

@@ -3,12 +3,14 @@ import { useCMS } from '../../context/CMSDataContext';
 import { Category } from '../../types/cms';
 
 export const CategoryManagerTab: React.FC = () => {
-  const { categories, createCategory, updateCategory, deleteCategory } = useCMS();
+  const { categories, projects, createCategory, updateCategory, deleteCategory, reorderCategory } = useCMS();
 
   // Modal states
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingCategory, setEditingCategory] = useState<Category | null>(null);
   const [parentForNewSub, setParentForNewSub] = useState<Category | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Category | null>(null);
+  const [deleteError, setDeleteError] = useState<string>('');
 
   // Form states
   const [catName, setCatName] = useState('');
@@ -18,6 +20,13 @@ export const CategoryManagerTab: React.FC = () => {
   const [catIsActive, setCatIsActive] = useState(true);
   const [formError, setFormError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  // Count projects assigned to a category (or its subcategories)
+  const getAssignedProjectCount = (cat: Category): number => {
+    const childIds = cat.subcategories?.map((s) => s.id) || [];
+    const targetIds = new Set([cat.id, ...childIds]);
+    return projects.filter((p) => targetIds.has(p.category_id)).length;
+  };
 
   // Open Add Main Category
   const handleOpenAddMain = () => {
@@ -58,6 +67,17 @@ export const CategoryManagerTab: React.FC = () => {
     setIsModalOpen(true);
   };
 
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleteError('');
+    const res = await deleteCategory(deleteTarget.id);
+    if (!res.success) {
+      setDeleteError(res.error || 'Cannot delete category.');
+      return;
+    }
+    setDeleteTarget(null);
+  };
+
   const handleFormSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!catName.trim()) {
@@ -71,7 +91,7 @@ export const CategoryManagerTab: React.FC = () => {
     try {
       if (editingCategory) {
         const res = await updateCategory(editingCategory.id, {
-          name: catName,
+          name: catName.trim(),
           slug: catSlug || catName.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
           description: catDesc || null,
           sort_order: Number(catSort),
@@ -80,7 +100,7 @@ export const CategoryManagerTab: React.FC = () => {
         if (!res.success) throw new Error(res.error);
       } else {
         const res = await createCategory({
-          name: catName,
+          name: catName.trim(),
           slug: catSlug || catName.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
           parent_id: parentForNewSub ? parentForNewSub.id : null,
           description: catDesc || null,
@@ -121,129 +141,191 @@ export const CategoryManagerTab: React.FC = () => {
 
       {/* Categories Tree */}
       <div className="space-y-4">
-        {categories.map((mainCat, index) => (
-          <div
-            key={mainCat.id}
-            className="glass rounded-3xl border border-white/10 overflow-hidden"
-          >
-            {/* Main Category Header Row */}
-            <div className="p-5 bg-white/[0.03] flex flex-wrap items-center justify-between gap-4 border-b border-white/5">
-              <div className="flex items-center gap-3">
-                <span className="w-7 h-7 rounded-lg bg-[#00ff9d]/20 text-[#00ff9d] border border-[#00ff9d]/40 font-mono text-xs font-bold flex items-center justify-center">
-                  {index + 1}
-                </span>
-                <div>
-                  <h3 className="header-font text-base font-bold text-white flex items-center gap-2">
-                    <span>{mainCat.name}</span>
-                    <span className="text-[10px] font-mono text-white/30 font-normal">
-                      /{mainCat.slug}
-                    </span>
-                  </h3>
-                  {mainCat.description && (
-                    <p className="text-white/40 text-[11px] font-sans mt-0.5">
-                      {mainCat.description}
-                    </p>
-                  )}
-                </div>
-              </div>
-
-              {/* Main Actions */}
-              <div className="flex items-center gap-2">
-                {/* Active Toggle */}
-                <button
-                  onClick={() => updateCategory(mainCat.id, { is_active: !mainCat.is_active })}
-                  className={`px-3 py-1 rounded-full text-[10px] font-mono font-bold uppercase transition-colors cursor-pointer ${
-                    mainCat.is_active
-                      ? 'bg-[#00ff9d]/20 text-[#00ff9d] border border-[#00ff9d]/30'
-                      : 'bg-white/10 text-white/40'
-                  }`}
-                >
-                  {mainCat.is_active ? 'Active' : 'Inactive'}
-                </button>
-
-                {/* Add Subcategory */}
-                <button
-                  onClick={() => handleOpenAddSub(mainCat)}
-                  className="px-3 py-1 rounded-lg bg-cyan-400/10 hover:bg-cyan-400/20 text-cyan-300 border border-cyan-400/30 text-[10px] font-mono flex items-center gap-1.5 transition-colors cursor-pointer"
-                >
-                  <i className="fas fa-plus text-[9px]"></i>
-                  <span>Add Subcategory</span>
-                </button>
-
-                {/* Edit */}
-                <button
-                  onClick={() => handleOpenEdit(mainCat)}
-                  className="w-7 h-7 rounded-lg bg-white/5 hover:bg-white/10 text-white/70 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
-                  title="Edit Category"
-                >
-                  <i className="fas fa-pen text-[10px]"></i>
-                </button>
-
-                {/* Delete */}
-                <button
-                  onClick={() => {
-                    if (confirm(`Delete main category "${mainCat.name}" and all subcategories?`)) {
-                      deleteCategory(mainCat.id);
-                    }
-                  }}
-                  className="w-7 h-7 rounded-lg bg-red-500/10 hover:bg-red-500/20 text-red-400 flex items-center justify-center transition-colors cursor-pointer"
-                  title="Delete Category"
-                >
-                  <i className="fas fa-trash text-[10px]"></i>
-                </button>
-              </div>
-            </div>
-
-            {/* Subcategories List */}
-            <div className="p-4 bg-black/40">
-              <p className="text-[10px] font-mono text-white/30 uppercase tracking-wider mb-2">
-                Sub-categories ({mainCat.subcategories?.length || 0}):
-              </p>
-              {mainCat.subcategories && mainCat.subcategories.length > 0 ? (
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
-                  {mainCat.subcategories.map((sub, sIdx) => (
-                    <div
-                      key={sub.id}
-                      className="p-3 rounded-xl bg-white/[0.02] border border-white/5 hover:border-white/10 transition-colors flex items-center justify-between gap-3 group"
+        {categories.map((mainCat, index) => {
+          const assignedMainCount = getAssignedProjectCount(mainCat);
+          return (
+            <div
+              key={mainCat.id}
+              className="glass rounded-3xl border border-white/10 overflow-hidden"
+            >
+              {/* Main Category Header Row */}
+              <div className="p-5 bg-white/[0.03] flex flex-wrap items-center justify-between gap-4 border-b border-white/5">
+                <div className="flex items-center gap-3">
+                  <div className="flex flex-col gap-0.5">
+                    <button
+                      onClick={() => reorderCategory(mainCat.id, 'up')}
+                      disabled={index === 0}
+                      className="w-5 h-4 rounded bg-white/5 hover:bg-white/10 text-white/60 hover:text-white disabled:opacity-20 flex items-center justify-center cursor-pointer"
+                      title="Move Main Category Up"
                     >
-                      <div className="flex items-center gap-2 truncate">
-                        <span className="font-mono text-[10px] text-white/30">
-                          {sIdx + 1}.
-                        </span>
-                        <span className="text-xs font-medium text-white/90 truncate">
-                          {sub.name}
-                        </span>
-                      </div>
+                      <i className="fas fa-chevron-up text-[8px]"></i>
+                    </button>
+                    <button
+                      onClick={() => reorderCategory(mainCat.id, 'down')}
+                      disabled={index === categories.length - 1}
+                      className="w-5 h-4 rounded bg-white/5 hover:bg-white/10 text-white/60 hover:text-white disabled:opacity-20 flex items-center justify-center cursor-pointer"
+                      title="Move Main Category Down"
+                    >
+                      <i className="fas fa-chevron-down text-[8px]"></i>
+                    </button>
+                  </div>
 
-                      <div className="flex items-center gap-1 shrink-0 opacity-80 group-hover:opacity-100">
-                        <button
-                          onClick={() => handleOpenEdit(sub)}
-                          className="w-6 h-6 rounded bg-white/5 hover:bg-white/10 text-white/60 hover:text-white flex items-center justify-center text-[9px] cursor-pointer"
-                        >
-                          <i className="fas fa-pen"></i>
-                        </button>
-                        <button
-                          onClick={() => {
-                            if (confirm(`Delete subcategory "${sub.name}"?`)) {
-                              deleteCategory(sub.id);
-                            }
-                          }}
-                          className="w-6 h-6 rounded bg-red-500/10 hover:bg-red-500/20 text-red-400 flex items-center justify-center text-[9px] cursor-pointer"
-                        >
-                          <i className="fas fa-trash"></i>
-                        </button>
-                      </div>
-                    </div>
-                  ))}
+                  <span className="w-7 h-7 rounded-lg bg-[#00ff9d]/20 text-[#00ff9d] border border-[#00ff9d]/40 font-mono text-xs font-bold flex items-center justify-center">
+                    {index + 1}
+                  </span>
+                  <div>
+                    <h3 className="header-font text-base font-bold text-white flex items-center gap-2">
+                      <span>{mainCat.name}</span>
+                      <span className="text-[10px] font-mono text-white/30 font-normal">
+                        /{mainCat.slug}
+                      </span>
+                      <span className="text-[10px] font-mono text-cyan-400/80 font-normal">
+                        ({assignedMainCount} projects)
+                      </span>
+                    </h3>
+                    {mainCat.description && (
+                      <p className="text-white/40 text-[11px] font-sans mt-0.5">
+                        {mainCat.description}
+                      </p>
+                    )}
+                  </div>
                 </div>
-              ) : (
-                <p className="text-xs font-mono text-white/30 py-2">
-                  No subcategories created yet for this category.
+
+                {/* Main Actions */}
+                <div className="flex items-center gap-2">
+                  {/* Active Toggle */}
+                  <button
+                    onClick={() => updateCategory(mainCat.id, { is_active: !mainCat.is_active })}
+                    className={`px-3 py-1 rounded-full text-[10px] font-mono font-bold uppercase transition-colors cursor-pointer ${
+                      mainCat.is_active
+                        ? 'bg-[#00ff9d]/20 text-[#00ff9d] border border-[#00ff9d]/30'
+                        : 'bg-white/10 text-white/40'
+                    }`}
+                  >
+                    {mainCat.is_active ? 'Active' : 'Inactive'}
+                  </button>
+
+                  {/* Add Subcategory */}
+                  <button
+                    onClick={() => handleOpenAddSub(mainCat)}
+                    className="px-3 py-1 rounded-lg bg-cyan-400/10 hover:bg-cyan-400/20 text-cyan-300 border border-cyan-400/30 text-[10px] font-mono flex items-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <i className="fas fa-plus text-[9px]"></i>
+                    <span>Add Subcategory</span>
+                  </button>
+
+                  {/* Edit */}
+                  <button
+                    onClick={() => handleOpenEdit(mainCat)}
+                    className="w-7 h-7 rounded-lg bg-white/5 hover:bg-white/10 text-white/70 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+                    title="Edit Category"
+                  >
+                    <i className="fas fa-pen text-[10px]"></i>
+                  </button>
+
+                  {/* Safe Delete */}
+                  <button
+                    onClick={() => {
+                      setDeleteError('');
+                      setDeleteTarget(mainCat);
+                    }}
+                    className="w-7 h-7 rounded-lg bg-red-500/10 hover:bg-red-500/20 text-red-400 flex items-center justify-center transition-colors cursor-pointer"
+                    title="Delete Category"
+                  >
+                    <i className="fas fa-trash text-[10px]"></i>
+                  </button>
+                </div>
+              </div>
+
+              {/* Subcategories List */}
+              <div className="p-4 bg-black/40">
+                <p className="text-[10px] font-mono text-white/30 uppercase tracking-wider mb-2">
+                  Sub-categories ({mainCat.subcategories?.length || 0}):
                 </p>
-              )}
+                {mainCat.subcategories && mainCat.subcategories.length > 0 ? (
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                    {mainCat.subcategories.map((sub, sIdx) => {
+                      const subProjectCount = getAssignedProjectCount(sub);
+                      return (
+                        <div
+                          key={sub.id}
+                          className="p-3 rounded-xl bg-white/[0.02] border border-white/5 hover:border-white/10 transition-colors flex items-center justify-between gap-2 group"
+                        >
+                          <div className="flex items-center gap-2 truncate">
+                            <span className="font-mono text-[10px] text-white/30">
+                              {sIdx + 1}.
+                            </span>
+                            <span
+                              className={`text-xs font-medium truncate ${
+                                sub.is_active ? 'text-white/90' : 'text-white/40 line-through'
+                              }`}
+                            >
+                              {sub.name}
+                            </span>
+                            <span className="text-[9px] font-mono text-white/30 shrink-0">
+                              ({subProjectCount})
+                            </span>
+                          </div>
+
+                          <div className="flex items-center gap-1 shrink-0 opacity-80 group-hover:opacity-100">
+                            <button
+                              onClick={() => reorderCategory(sub.id, 'up')}
+                              disabled={sIdx === 0}
+                              className="w-5 h-5 rounded bg-white/5 hover:bg-white/10 text-white/60 hover:text-white disabled:opacity-20 flex items-center justify-center text-[8px] cursor-pointer"
+                              title="Move Subcategory Up"
+                            >
+                              <i className="fas fa-chevron-up"></i>
+                            </button>
+                            <button
+                              onClick={() => reorderCategory(sub.id, 'down')}
+                              disabled={sIdx === (mainCat.subcategories?.length || 1) - 1}
+                              className="w-5 h-5 rounded bg-white/5 hover:bg-white/10 text-white/60 hover:text-white disabled:opacity-20 flex items-center justify-center text-[8px] cursor-pointer"
+                              title="Move Subcategory Down"
+                            >
+                              <i className="fas fa-chevron-down"></i>
+                            </button>
+                            <button
+                              onClick={() => updateCategory(sub.id, { is_active: !sub.is_active })}
+                              className={`w-6 h-6 rounded flex items-center justify-center text-[9px] cursor-pointer ${
+                                sub.is_active
+                                  ? 'bg-[#00ff9d]/15 text-[#00ff9d]'
+                                  : 'bg-white/5 text-white/30'
+                              }`}
+                              title={sub.is_active ? 'Disable Subcategory' : 'Enable Subcategory'}
+                            >
+                              <i className={`fas ${sub.is_active ? 'fa-eye' : 'fa-eye-slash'}`}></i>
+                            </button>
+                            <button
+                              onClick={() => handleOpenEdit(sub)}
+                              className="w-6 h-6 rounded bg-white/5 hover:bg-white/10 text-white/60 hover:text-white flex items-center justify-center text-[9px] cursor-pointer"
+                              title="Edit Subcategory"
+                            >
+                              <i className="fas fa-pen"></i>
+                            </button>
+                            <button
+                              onClick={() => {
+                                setDeleteError('');
+                                setDeleteTarget(sub);
+                              }}
+                              className="w-6 h-6 rounded bg-red-500/10 hover:bg-red-500/20 text-red-400 flex items-center justify-center text-[9px] cursor-pointer"
+                              title="Delete Subcategory"
+                            >
+                              <i className="fas fa-trash"></i>
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <p className="text-xs font-mono text-white/30 py-2">
+                    No subcategories created yet for this category.
+                  </p>
+                )}
+              </div>
             </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
 
       {/* Add / Edit Category Modal */}
@@ -364,8 +446,48 @@ export const CategoryManagerTab: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* Safe Delete Category Modal */}
+      {deleteTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-xl animate-in fade-in">
+          <div className="relative w-full max-w-md glass rounded-3xl border border-red-500/30 p-6 space-y-4">
+            <div className="w-12 h-12 rounded-full bg-red-500/20 text-red-400 flex items-center justify-center text-xl">
+              <i className="fas fa-folder-minus"></i>
+            </div>
+            <h3 className="header-font text-lg font-black text-white uppercase">
+              Delete Category: {deleteTarget.name}
+            </h3>
+            <p className="text-white/60 text-xs font-mono">
+              Are you sure you want to delete "{deleteTarget.name}"? Categories with assigned projects cannot be deleted until projects are reassigned.
+            </p>
+            {deleteError && (
+              <div className="p-3 rounded-xl bg-red-500/15 border border-red-500/40 text-red-300 text-xs font-mono">
+                {deleteError}
+              </div>
+            )}
+            <div className="flex items-center justify-end gap-3 pt-2">
+              <button
+                onClick={() => {
+                  setDeleteTarget(null);
+                  setDeleteError('');
+                }}
+                className="px-4 py-2 rounded-xl text-xs font-mono text-white/60 hover:text-white cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleConfirmDelete}
+                className="px-5 py-2 rounded-xl bg-red-500 text-white font-bold text-xs font-mono uppercase tracking-wider hover:bg-red-600 transition-colors cursor-pointer"
+              >
+                Delete Category
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
 
 export default CategoryManagerTab;
+

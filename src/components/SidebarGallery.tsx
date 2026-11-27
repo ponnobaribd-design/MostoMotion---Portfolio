@@ -4,13 +4,16 @@ import {
   MediaCategory,
   SubCategory,
   GalleryMediaItem,
+  AspectRatio,
+  MediaOrientation,
 } from '../types/gallery';
 import { GALLERY_CATEGORIES, GALLERY_ITEMS } from './galleryData';
 import VideoCard from './VideoCard';
+import SmartMediaRenderer from './media/SmartMediaRenderer';
 import { useCMS } from '../context/CMSDataContext';
 
 interface SidebarGalleryProps {
-  initialCategory?: MediaCategory | 'All';
+  initialCategory?: MediaCategory | 'All' | string;
   initialSubCategory?: SubCategory | 'All';
 }
 
@@ -21,17 +24,20 @@ export const SidebarGallery: React.FC<SidebarGalleryProps> = ({
   const { publishedProjects, categories: cmsCategories } = useCMS();
 
   // Selected category and sub-category
-  const [selectedCategory, setSelectedCategory] = useState<MediaCategory | 'All'>(initialCategory);
-  const [selectedSubCategory, setSelectedSubCategory] = useState<SubCategory | 'All'>(initialSubCategory);
-  
-  // Format filter: 'all' | '16:9' | '9:16'
-  const [formatFilter, setFormatFilter] = useState<'all' | '16:9' | '9:16'>('all');
+  const [selectedCategory, setSelectedCategory] = useState<string>(initialCategory);
+  const [selectedSubCategory, setSelectedSubCategory] = useState<string>(initialSubCategory);
+
+  // Format filter: 'all' | '16:9' | '9:16' | 'square_portrait'
+  const [formatFilter, setFormatFilter] = useState<'all' | '16:9' | '9:16' | 'square_portrait'>('all');
 
   // Featured toggle: default to true on initial gallery load
   const [featuredOnly, setFeaturedOnly] = useState<boolean>(true);
 
+  // Track which card currently has an active desktop hover preview so other playing videos pause
+  const [activePreviewId, setActivePreviewId] = useState<string | null>(null);
+
   // Default state: ALL categories are open (collapsible accordion)
-  const [openAccordions, setOpenAccordions] = useState<Record<MediaCategory, boolean>>({
+  const [openAccordions, setOpenAccordions] = useState<Record<string, boolean>>({
     'Motion Graphics': true,
     'Video Editing': true,
     'Graphic Design': true,
@@ -43,46 +49,84 @@ export const SidebarGallery: React.FC<SidebarGalleryProps> = ({
   // Mobile sidebar drawer open/close
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
 
+  // Build active category tree from CMS (preserving default order and icons)
+  const displayCategories = useMemo(() => {
+    const activeParentCats = cmsCategories.filter((c) => c.is_active);
+    if (activeParentCats.length === 0) {
+      return GALLERY_CATEGORIES;
+    }
+
+    const iconMap: Record<string, string> = {
+      'Motion Graphics': 'fa-wand-magic-sparkles',
+      'Video Editing': 'fa-film',
+      'Graphic Design': 'fa-pen-nib',
+    };
+
+    return activeParentCats.map((cat) => ({
+      category: cat.name as MediaCategory,
+      icon: iconMap[cat.name] || 'fa-layer-group',
+      subCategories: (cat.subcategories || [])
+        .filter((s) => s.is_active)
+        .sort((a, b) => a.sort_order - b.sort_order)
+        .map((s) => s.name as SubCategory),
+    }));
+  }, [cmsCategories]);
+
   // Dynamically bridge CMS published projects to GalleryMediaItem format
   const dynamicItems: (GalleryMediaItem & { isFeatured?: boolean })[] = useMemo(() => {
     if (publishedProjects && publishedProjects.length > 0) {
       return publishedProjects.map((p) => {
-        let parentCatName: MediaCategory = 'Motion Graphics';
-        let subCatName: SubCategory = 'Restaurant Ads';
+        let parentCatName: string = 'Motion Graphics';
+        let subCatName: string = 'Restaurant Ads';
 
-        // Match against CMS categories
         for (const cat of cmsCategories) {
+          if (cat.id === p.category_id || cat.name === p.category_id) {
+            parentCatName = cat.name;
+            subCatName = cat.subcategories?.[0]?.name || 'General';
+            break;
+          }
           const foundSub = cat.subcategories?.find(
             (s) => s.id === p.category_id || s.name === p.category_id
           );
           if (foundSub) {
-            parentCatName = cat.name as MediaCategory;
-            subCatName = foundSub.name as SubCategory;
+            parentCatName = cat.name;
+            subCatName = foundSub.name;
             break;
           }
         }
 
-        const isVertical = p.aspect_ratio === '9:16';
+        const ratio = (p.aspect_ratio || '16:9') as AspectRatio;
+        const orientation: MediaOrientation =
+          ratio === '9:16'
+            ? 'vertical'
+            : ratio === '1:1'
+            ? 'square'
+            : ratio === '4:5'
+            ? 'portrait'
+            : 'horizontal';
 
         return {
           id: p.id,
           title: p.title,
           category: parentCatName,
           subCategory: subCatName,
-          orientation: isVertical ? 'vertical' : 'horizontal',
-          aspectRatio: isVertical ? '9:16' : '16:9',
-          videoUrl: p.media_url,
+          orientation,
+          aspectRatio: ratio,
+          videoUrl: p.media_type === 'image' ? undefined : p.media_url,
           thumbnail: p.poster_url || p.media_url,
           description: p.description || undefined,
-          client: 'Client Showcase',
-          year: '2026',
-          metrics: p.is_featured ? 'Featured Work' : undefined,
+          client: p.client_name || undefined,
+          year: p.project_date || undefined,
+          roleDeliverables: p.role_deliverables || undefined,
+          projectGoal: p.project_goal || undefined,
+          toolsUsed: p.tools_used || undefined,
+          outcome: p.outcome || undefined,
+          metrics: p.outcome || (p.is_featured ? 'Featured Work' : undefined),
           isFeatured: p.is_featured,
         };
       });
     }
 
-    // Fallback to initial curated gallery items with first 6 as featured
     return GALLERY_ITEMS.map((item, idx) => ({
       ...item,
       isFeatured: idx < 6,
@@ -90,10 +134,10 @@ export const SidebarGallery: React.FC<SidebarGalleryProps> = ({
   }, [publishedProjects, cmsCategories]);
 
   // Toggle individual category accordion
-  const toggleAccordion = (cat: MediaCategory) => {
+  const toggleAccordion = (cat: string) => {
     setOpenAccordions((prev) => ({
       ...prev,
-      [cat]: !prev[cat],
+      [cat]: prev[cat] === undefined ? false : !prev[cat],
     }));
   };
 
@@ -106,7 +150,7 @@ export const SidebarGallery: React.FC<SidebarGalleryProps> = ({
   };
 
   // Select a parent category
-  const handleSelectCategory = (cat: MediaCategory) => {
+  const handleSelectCategory = (cat: string) => {
     setSelectedCategory(cat);
     setSelectedSubCategory('All');
     setFeaturedOnly(false);
@@ -114,7 +158,7 @@ export const SidebarGallery: React.FC<SidebarGalleryProps> = ({
   };
 
   // Select a specific sub-category
-  const handleSelectSubCategory = (cat: MediaCategory, sub: SubCategory) => {
+  const handleSelectSubCategory = (cat: string, sub: string) => {
     setSelectedCategory(cat);
     setSelectedSubCategory(sub);
     setFeaturedOnly(false);
@@ -124,23 +168,26 @@ export const SidebarGallery: React.FC<SidebarGalleryProps> = ({
   // Filter items based on active criteria
   const filteredItems = useMemo(() => {
     return dynamicItems.filter((item) => {
-      // If in initial load and featuredOnly is active, show only featured
       if (featuredOnly && selectedCategory === 'All' && selectedSubCategory === 'All') {
         if (!item.isFeatured) return false;
       }
 
-      // Category filter
       if (selectedCategory !== 'All' && item.category !== selectedCategory) {
         return false;
       }
-      // Sub-category filter
       if (selectedSubCategory !== 'All' && item.subCategory !== selectedSubCategory) {
         return false;
       }
-      // Aspect ratio / Format filter
       if (formatFilter !== 'all') {
-        if (formatFilter === '16:9' && item.orientation !== 'horizontal') return false;
-        if (formatFilter === '9:16' && item.orientation !== 'vertical') return false;
+        if (formatFilter === '16:9' && item.aspectRatio !== '16:9') return false;
+        if (formatFilter === '9:16' && item.aspectRatio !== '9:16') return false;
+        if (
+          formatFilter === 'square_portrait' &&
+          item.aspectRatio !== '1:1' &&
+          item.aspectRatio !== '4:5'
+        ) {
+          return false;
+        }
       }
       return true;
     });
@@ -152,7 +199,7 @@ export const SidebarGallery: React.FC<SidebarGalleryProps> = ({
     const catCounts: Record<string, number> = {};
     const subCounts: Record<string, number> = {};
 
-    GALLERY_CATEGORIES.forEach((cat) => {
+    displayCategories.forEach((cat) => {
       catCounts[cat.category] = dynamicItems.filter((i) => i.category === cat.category).length;
       cat.subCategories.forEach((sub) => {
         subCounts[`${cat.category}-${sub}`] = dynamicItems.filter(
@@ -162,7 +209,7 @@ export const SidebarGallery: React.FC<SidebarGalleryProps> = ({
     });
 
     return { total, catCounts, subCounts };
-  }, [dynamicItems]);
+  }, [dynamicItems, displayCategories]);
 
   return (
     <div className="w-full relative">
@@ -182,7 +229,7 @@ export const SidebarGallery: React.FC<SidebarGalleryProps> = ({
           </button>
 
           {/* Active Filter Breadcrumbs & Featured Indicator */}
-          <div className="flex items-center gap-2 text-xs header-font">
+          <div className="flex items-center gap-2 text-xs header-font flex-wrap">
             <span className="text-white/40 uppercase tracking-widest hidden sm:inline">Active:</span>
             {featuredOnly && selectedCategory === 'All' && selectedSubCategory === 'All' ? (
               <span className="text-[#00ff9d] font-bold flex items-center gap-1.5">
@@ -218,8 +265,8 @@ export const SidebarGallery: React.FC<SidebarGalleryProps> = ({
           </div>
         </div>
 
-        {/* Format Selector Pills (All / 16:9 / 9:16) */}
-        <div className="flex items-center gap-1.5 p-1 rounded-xl glass border border-white/10 text-xs">
+        {/* Format Selector Pills (All / 16:9 / 9:16 / 1:1 & 4:5) */}
+        <div className="flex flex-wrap items-center gap-1.5 p-1 rounded-xl glass border border-white/10 text-xs">
           <button
             onClick={() => setFormatFilter('all')}
             className={`px-3 py-1.5 rounded-lg font-mono text-[10px] uppercase font-bold transition-all cursor-pointer ${
@@ -239,7 +286,7 @@ export const SidebarGallery: React.FC<SidebarGalleryProps> = ({
             }`}
           >
             <i className="fas fa-desktop text-[9px]"></i>
-            16:9 Horizontal
+            16:9
           </button>
           <button
             onClick={() => setFormatFilter('9:16')}
@@ -250,7 +297,18 @@ export const SidebarGallery: React.FC<SidebarGalleryProps> = ({
             }`}
           >
             <i className="fas fa-mobile-screen text-[9px]"></i>
-            9:16 Vertical
+            9:16
+          </button>
+          <button
+            onClick={() => setFormatFilter('square_portrait')}
+            className={`px-3 py-1.5 rounded-lg font-mono text-[10px] uppercase font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+              formatFilter === 'square_portrait'
+                ? 'bg-emerald-400 text-black shadow-[0_0_15px_rgba(52,211,153,0.4)]'
+                : 'text-white/60 hover:text-white'
+            }`}
+          >
+            <i className="fas fa-crop-simple text-[9px]"></i>
+            1:1 & 4:5
           </button>
         </div>
       </div>
@@ -284,8 +342,8 @@ export const SidebarGallery: React.FC<SidebarGalleryProps> = ({
 
             {/* Accordion Categories in EXACT Specified Order */}
             <div className="space-y-3">
-              {GALLERY_CATEGORIES.map((catGroup) => {
-                const isOpen = openAccordions[catGroup.category];
+              {displayCategories.map((catGroup) => {
+                const isOpen = openAccordions[catGroup.category] !== false;
                 const isCatActive = selectedCategory === catGroup.category;
 
                 return (
@@ -403,7 +461,7 @@ export const SidebarGallery: React.FC<SidebarGalleryProps> = ({
               <span>DYNAMIC CMS</span>
               <span className="text-[#00ff9d] flex items-center gap-1">
                 <span className="w-1.5 h-1.5 rounded-full bg-[#00ff9d] animate-pulse"></span>
-                AUTOPLAY IN-VIEW
+                VIEWPORT SMART PLAY
               </span>
             </div>
           </div>
@@ -445,7 +503,15 @@ export const SidebarGallery: React.FC<SidebarGalleryProps> = ({
                     transition={{ duration: 0.35, ease: 'easeOut' }}
                     className="w-full"
                   >
-                    <VideoCard item={item} onOpenModal={(it) => setActiveModalItem(it)} />
+                    <VideoCard
+                      item={item}
+                      onOpenModal={(it) => setActiveModalItem(it)}
+                      isPausedByOtherPreview={
+                        (activePreviewId !== null && activePreviewId !== item.id) ||
+                        activeModalItem !== null
+                      }
+                      onHoverPreviewChange={(id) => setActivePreviewId(id)}
+                    />
                   </motion.div>
                 ))}
               </AnimatePresence>
@@ -468,8 +534,12 @@ export const SidebarGallery: React.FC<SidebarGalleryProps> = ({
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95, y: 20 }}
               transition={{ duration: 0.25 }}
-              className={`relative z-10 w-full glass rounded-3xl border border-white/20 shadow-2xl overflow-hidden flex flex-col ${
-                activeModalItem.orientation === 'vertical' ? 'max-w-xl' : 'max-w-4xl'
+              className={`relative z-10 w-full glass rounded-3xl border border-white/20 shadow-2xl overflow-hidden flex flex-col max-h-[90vh] ${
+                activeModalItem.aspectRatio === '9:16'
+                  ? 'max-w-md'
+                  : activeModalItem.aspectRatio === '1:1' || activeModalItem.aspectRatio === '4:5'
+                  ? 'max-w-xl'
+                  : 'max-w-4xl'
               }`}
             >
               {/* Modal Top Bar */}
@@ -489,39 +559,34 @@ export const SidebarGallery: React.FC<SidebarGalleryProps> = ({
                 </button>
               </div>
 
-              {/* Modal Media Showcase */}
-              <div className="relative bg-black flex items-center justify-center overflow-hidden">
-                {activeModalItem.videoUrl ? (
-                  <video
-                    src={activeModalItem.videoUrl}
-                    poster={activeModalItem.thumbnail}
-                    controls
-                    autoPlay
-                    loop
-                    playsInline
-                    className={`w-full max-h-[60vh] object-contain ${
-                      activeModalItem.orientation === 'vertical' ? 'aspect-[9/16]' : 'aspect-video'
-                    }`}
-                  />
-                ) : (
-                  <img
-                    src={activeModalItem.thumbnail}
-                    alt={activeModalItem.title}
-                    className="w-full max-h-[60vh] object-contain"
-                  />
-                )}
+              {/* Modal Media Showcase via SmartMediaRenderer */}
+              <div className="relative bg-black flex items-center justify-center overflow-hidden max-h-[60vh]">
+                <SmartMediaRenderer
+                  mediaUrl={activeModalItem.videoUrl || activeModalItem.thumbnail}
+                  posterUrl={activeModalItem.thumbnail}
+                  aspectRatio={activeModalItem.aspectRatio}
+                  title={activeModalItem.title}
+                  autoPlayInView={true}
+                  showControlsOnHover={true}
+                  className="max-h-[60vh]"
+                />
               </div>
 
               {/* Modal Information Footer */}
-              <div className="p-6 bg-[#030308] border-t border-white/10 space-y-4">
+              <div className="p-6 bg-[#030308] border-t border-white/10 space-y-4 overflow-y-auto">
                 <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                   <div>
                     <h3 className="header-font text-xl md:text-2xl font-black text-white">
                       {activeModalItem.title}
                     </h3>
-                    {activeModalItem.client && (
+                    {(activeModalItem.client || activeModalItem.year) && (
                       <p className="text-white/60 text-xs mt-1">
-                        Client: <span className="text-[#00ff9d] font-bold">{activeModalItem.client}</span> ({activeModalItem.year || '2026'})
+                        {activeModalItem.client && (
+                          <>
+                            Client: <span className="text-[#00ff9d] font-bold">{activeModalItem.client}</span>{' '}
+                          </>
+                        )}
+                        {activeModalItem.year && <span>({activeModalItem.year})</span>}
                       </p>
                     )}
                   </div>
@@ -545,8 +610,49 @@ export const SidebarGallery: React.FC<SidebarGalleryProps> = ({
                   </p>
                 )}
 
+                {/* Optional Case Study Details Grid */}
+                {(activeModalItem.roleDeliverables ||
+                  activeModalItem.toolsUsed ||
+                  activeModalItem.projectGoal ||
+                  activeModalItem.outcome) && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-3 border-t border-white/10 text-xs">
+                    {activeModalItem.roleDeliverables && (
+                      <div>
+                        <span className="text-[10px] font-mono text-white/40 uppercase block">
+                          Role & Deliverables
+                        </span>
+                        <span className="text-white/90 font-medium">{activeModalItem.roleDeliverables}</span>
+                      </div>
+                    )}
+                    {activeModalItem.toolsUsed && (
+                      <div>
+                        <span className="text-[10px] font-mono text-white/40 uppercase block">
+                          Tools Used
+                        </span>
+                        <span className="text-cyan-300 font-mono">{activeModalItem.toolsUsed}</span>
+                      </div>
+                    )}
+                    {activeModalItem.projectGoal && (
+                      <div>
+                        <span className="text-[10px] font-mono text-white/40 uppercase block">
+                          Project Goal
+                        </span>
+                        <span className="text-white/80">{activeModalItem.projectGoal}</span>
+                      </div>
+                    )}
+                    {activeModalItem.outcome && (
+                      <div>
+                        <span className="text-[10px] font-mono text-white/40 uppercase block">
+                          Outcome
+                        </span>
+                        <span className="text-[#00ff9d] font-semibold">{activeModalItem.outcome}</span>
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 {/* Performance Badge */}
-                {activeModalItem.metrics && (
+                {activeModalItem.metrics && !activeModalItem.outcome && (
                   <div className="pt-2 border-t border-white/5">
                     <span className="font-mono text-xs text-[#00ff9d] font-bold">
                       {activeModalItem.metrics}
@@ -563,3 +669,4 @@ export const SidebarGallery: React.FC<SidebarGalleryProps> = ({
 };
 
 export default SidebarGallery;
+

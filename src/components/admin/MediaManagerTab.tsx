@@ -170,6 +170,12 @@ export const MediaManagerTab: React.FC = () => {
                   {parsed.embedUrl || '(None)'}
                 </span>
               </div>
+              {parsed.warningMessage && (
+                <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-[10px] leading-relaxed">
+                  <i className="fas fa-triangle-exclamation mr-1.5"></i>
+                  {parsed.warningMessage}
+                </div>
+              )}
             </div>
           </div>
         </div>

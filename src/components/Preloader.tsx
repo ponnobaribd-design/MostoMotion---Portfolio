@@ -7,12 +7,14 @@ interface PreloaderProps {
 export const Preloader: React.FC<PreloaderProps> = ({ onComplete }) => {
   const [visible, setVisible] = useState(true);
   const [percentage, setPercentage] = useState(0);
+  const onCompleteRef = React.useRef(onComplete);
+  onCompleteRef.current = onComplete;
 
   useEffect(() => {
     const isAutostart = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('autostart') === '1';
     if (isAutostart) {
       setVisible(false);
-      if (onComplete) onComplete();
+      if (onCompleteRef.current) onCompleteRef.current();
       return;
     }
 
@@ -23,17 +25,17 @@ export const Preloader: React.FC<PreloaderProps> = ({ onComplete }) => {
           clearInterval(interval);
           setTimeout(() => {
             setVisible(false);
-            if (onComplete) onComplete();
+            if (onCompleteRef.current) onCompleteRef.current();
           }, 400); // Small fadeout delay
           return 100;
         }
-        const step = Math.floor(Math.random() * 8) + 4;
+        const step = Math.floor(Math.random() * 12) + 8;
         return Math.min(prev + step, 100);
       });
-    }, 80);
+    }, 60);
 
     return () => clearInterval(interval);
-  }, [onComplete]);
+  }, []);
 
   if (!visible) return null;
 

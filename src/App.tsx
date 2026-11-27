@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, Suspense, lazy } from 'react';
 import { PERSONAL_INFO, SERVICES, PORTFOLIO, SOCIAL_LINKS, SKILLS, REVIEWS } from './constants';
 import { playInteractionSound } from './audio';
 import AIChatAssistant from './components/AIChatAssistant';
@@ -20,24 +20,124 @@ import GalleryTitle from './components/GalleryTitle';
 import StartProjectArea from './components/StartProjectArea';
 import CartoonCharacter from './components/CartoonCharacter';
 
-// CMS & Auth Integrations
+// CMS & Auth Integrations (Lazy-loaded admin portal for optimal public bundle performance)
 import { RouterProvider, useRouter } from './components/Router';
 import { AuthProvider, useAuth } from './context/AuthContext';
-import { CMSDataProvider } from './context/CMSDataContext';
-import AdminLayout from './components/admin/AdminLayout';
-import AdminLogin from './components/admin/AdminLogin';
-import ModeratorDashboard from './components/admin/ModeratorDashboard';
+import { CMSDataProvider, useCMS } from './context/CMSDataContext';
+
+const AdminLayout = lazy(() => import('./components/admin/AdminLayout'));
+const AdminLogin = lazy(() => import('./components/admin/AdminLogin'));
+const ModeratorDashboard = lazy(() => import('./components/admin/ModeratorDashboard'));
 
 const PublicWebsite: React.FC = () => {
   const { navigate } = useRouter();
+  const { getSectionContent, activeSocialLinks, isDraftPreviewMode, setIsDraftPreviewMode } = useCMS();
   const [scrolled, setScrolled] = useState(false);
   const [activeTab, setActiveTab] = useState('home');
   const [revealStage, setRevealStage] = useState(0);
-  const [formData, setFormData] = useState({ name: '', email: '', message: '' });
+  const [formData, setFormData] = useState({ name: '', email: '', message: '', honeypot: '' });
+  const [formStatus, setFormStatus] = useState<{
+    type: 'idle' | 'submitting' | 'success' | 'error';
+    message?: string;
+  }>({ type: 'idle' });
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [videoColor, setVideoColor] = useState('#00ff9d');
   const [logoHovered, setLogoHovered] = useState(false);
   const [isChatOpen, setIsChatOpen] = useState(false);
   const [windowWidth, setWindowWidth] = useState(typeof window !== 'undefined' ? window.innerWidth : 1200);
+
+  // Dynamic CMS Content Sections with exact existing constants as fallback
+  const headerContent = getSectionContent<Record<string, any>>('header');
+  const heroContent = getSectionContent<Record<string, any>>('hero');
+  const servicesContent = getSectionContent<Record<string, any>>('services');
+  const portfolioContent = getSectionContent<Record<string, any>>('portfolio');
+  const aboutContent = getSectionContent<Record<string, any>>('about');
+  const contactContent = getSectionContent<Record<string, any>>('contact');
+  const footerContent = getSectionContent<Record<string, any>>('footer');
+  const seoContent = getSectionContent<Record<string, any>>('seo');
+
+  const navItemsList = Array.isArray(headerContent.navItems)
+    ? headerContent.navItems.filter((item: any) => item.visible !== false)
+    : [
+        { id: 'home', label: 'Home', href: '#home' },
+        { id: 'services', label: 'Services', href: '#services' },
+        { id: 'portfolio', label: 'Portfolio', href: '#portfolio' },
+        { id: 'about', label: 'About', href: '#about' },
+        { id: 'contact', label: 'Contact', href: '#contact' },
+      ];
+
+  const dynamicServices = Array.isArray(servicesContent.items) && servicesContent.items.length > 0
+    ? servicesContent.items
+    : SERVICES;
+
+  const dynamicSkills = Array.isArray(aboutContent.skills) && aboutContent.skills.length > 0
+    ? aboutContent.skills
+    : SKILLS;
+
+  const dynamicReviews = Array.isArray(aboutContent.reviews) && aboutContent.reviews.length > 0
+    ? aboutContent.reviews
+    : REVIEWS;
+
+  // Dynamic SEO & OpenGraph Meta Tag Synchronization
+  useEffect(() => {
+    const title = seoContent.siteTitle || 'MostoMotion - Md. Mostofa Kamal | Motion & Video Expert';
+    const description =
+      seoContent.metaDescription ||
+      'A high-performance, personalized portfolio for Md. Mostofa Kamal, a motion graphics and video editing professional.';
+    const ogTitle = seoContent.ogTitle || title;
+    const ogDescription = seoContent.ogDescription || description;
+    const ogImage = seoContent.ogImage || PERSONAL_INFO.photoUrl;
+    const canonicalUrl = seoContent.canonicalUrl || 'https://mostomotion.netlify.app/';
+    const indexable = seoContent.indexable !== false;
+
+    document.title = title;
+
+    const setMetaTag = (selector: string, attr: 'name' | 'property', attrVal: string, content: string) => {
+      let el = document.querySelector<HTMLMetaElement>(selector);
+      if (!el) {
+        el = document.createElement('meta');
+        el.setAttribute(attr, attrVal);
+        document.head.appendChild(el);
+      }
+      el.setAttribute('content', content);
+    };
+
+    setMetaTag('meta[name="description"]', 'name', 'description', description);
+    setMetaTag('meta[property="og:title"]', 'property', 'og:title', ogTitle);
+    setMetaTag('meta[property="og:description"]', 'property', 'og:description', ogDescription);
+    if (ogImage) {
+      setMetaTag('meta[property="og:image"]', 'property', 'og:image', ogImage);
+    }
+    setMetaTag('meta[name="robots"]', 'name', 'robots', indexable ? 'index, follow' : 'noindex, nofollow');
+
+    let canonicalLink = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
+    if (!canonicalLink) {
+      canonicalLink = document.createElement('link');
+      canonicalLink.setAttribute('rel', 'canonical');
+      document.head.appendChild(canonicalLink);
+    }
+    canonicalLink.setAttribute('href', canonicalUrl);
+
+    // Structured Data (Schema.org JSON-LD)
+    let ldScript = document.getElementById('mostomotion-jsonld') as HTMLScriptElement | null;
+    if (!ldScript) {
+      ldScript = document.createElement('script');
+      ldScript.id = 'mostomotion-jsonld';
+      ldScript.type = 'application/ld+json';
+      document.head.appendChild(ldScript);
+    }
+    ldScript.textContent = JSON.stringify({
+      '@context': 'https://schema.org',
+      '@type': 'Person',
+      name: aboutContent.name || PERSONAL_INFO.name,
+      alternateName: headerContent.brandName || PERSONAL_INFO.brand,
+      jobTitle: headerContent.subtitle || PERSONAL_INFO.subtitle,
+      url: canonicalUrl,
+      email: contactContent.email || PERSONAL_INFO.email,
+      telephone: contactContent.phone || PERSONAL_INFO.phone,
+      sameAs: activeSocialLinks.map((s) => s.url).filter(Boolean),
+    });
+  }, [seoContent, aboutContent.name, headerContent.brandName, headerContent.subtitle, contactContent.email, contactContent.phone, activeSocialLinks]);
 
   const handlePreloaderComplete = () => {
     setRevealStage(1);
@@ -75,8 +175,17 @@ const PublicWebsite: React.FC = () => {
     };
   }, []);
 
-  // Socials: LinkedIn, YouTube, Behance, Upwork (No Telegram)
-  const availableSocials = SOCIAL_LINKS.filter(s => s.platform !== "Telegram");
+  // Dynamic Social Links from CMS (Behance removed; Pinterest appears automatically once configured & enabled)
+  const availableSocials =
+    activeSocialLinks.length > 0
+      ? activeSocialLinks
+          .filter((s) => s.platform.toLowerCase() !== 'behance')
+          .map((s) => ({
+            platform: s.platform,
+            url: s.url,
+            icon: s.icon_key.startsWith('fa-') ? s.icon_key : `fa-${s.icon_key}`,
+          }))
+      : SOCIAL_LINKS.filter((s) => s.platform !== 'Telegram' && s.platform !== 'Behance');
 
   const sortedPortfolio = PORTFOLIO;
 
@@ -115,12 +224,81 @@ const PublicWebsite: React.FC = () => {
 
   const handleInquiry = (e: React.FormEvent) => {
     e.preventDefault();
-    const text = `Hi, I'm ${formData.name}. %0AEmail: ${formData.email} %0A%0AProject Details: %0A${formData.message}`;
-    window.open(`https://wa.me/${PERSONAL_INFO.whatsappNumber}?text=${text}`, '_blank');
+
+    // Anti-spam honeypot check
+    if (formData.honeypot && formData.honeypot.trim() !== '') {
+      return;
+    }
+
+    const cleanName = formData.name.trim();
+    const cleanEmail = formData.email.trim();
+    const cleanMessage = formData.message.trim();
+
+    if (!cleanName || cleanName.length < 2) {
+      setFormStatus({ type: 'error', message: 'Please enter your name or brand name.' });
+      return;
+    }
+
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailRegex.test(cleanEmail)) {
+      setFormStatus({ type: 'error', message: 'Please enter a valid return email address.' });
+      return;
+    }
+
+    if (!cleanMessage || cleanMessage.length < 5) {
+      setFormStatus({ type: 'error', message: 'Please include brief project details so we can assist you.' });
+      return;
+    }
+
+    setFormStatus({ type: 'submitting' });
+    const targetWa = contactContent.whatsappNumber || PERSONAL_INFO.whatsappNumber;
+    const text = encodeURIComponent(
+      `Hi, I'm ${cleanName}.\nEmail: ${cleanEmail}\n\nProject Details:\n${cleanMessage}`
+    );
+
+    setTimeout(() => {
+      setFormStatus({
+        type: 'success',
+        message: 'Inquiry prepared! Launching direct WhatsApp bridge...',
+      });
+      const anchor = document.createElement('a');
+      anchor.href = `https://wa.me/${targetWa}?text=${text}`;
+      anchor.target = '_blank';
+      anchor.rel = 'noopener noreferrer';
+      anchor.click();
+    }, 300);
   };
 
   return (
     <div className="min-h-screen relative overflow-hidden bg-transparent selection:bg-[#00ff9d]/30 text-white">
+      {/* Draft Preview Banner when previewing unpublished CMS draft edits */}
+      {isDraftPreviewMode && (
+        <div className="fixed bottom-20 left-1/2 -translate-x-1/2 z-[80] glass px-5 py-2.5 rounded-2xl border border-amber-400/50 bg-[#020205]/95 shadow-[0_0_25px_rgba(251,191,36,0.25)] flex items-center gap-4">
+          <div className="flex items-center gap-2">
+            <span className="w-2 h-2 rounded-full bg-amber-400 animate-ping"></span>
+            <span className="text-xs font-mono font-bold text-amber-300 uppercase tracking-wider">
+              CMS Draft Preview Mode Active
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => navigate('/admin')}
+              className="px-3 py-1 rounded-lg bg-[#00ff9d]/20 hover:bg-[#00ff9d]/30 text-[#00ff9d] border border-[#00ff9d]/40 text-[11px] font-mono font-bold cursor-pointer"
+            >
+              Return to Editor
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsDraftPreviewMode(false)}
+              className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-white/70 text-[11px] font-mono cursor-pointer"
+            >
+              Exit Preview
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Dynamic Sci-Fi Theme and Grid Background */}
       {/* Continuous Glow Styles for Logo */}
       <style>{`
@@ -136,49 +314,104 @@ const PublicWebsite: React.FC = () => {
       <SciFiBackground />
 
       {/* Navigation */}
-      <header className={`fixed top-0 left-0 right-0 z-50 transition-all duration-500 ${scrolled ? 'py-3 glass border-b border-white/5 shadow-xl backdrop-blur-3xl' : 'py-5 bg-transparent'}`}>
-        <div className="container mx-auto px-6 md:px-12 flex justify-between items-center">
-          <a 
-            href="#home" 
-            className="flex flex-col items-center lg:items-start group cursor-pointer"
+      <header
+        className={`fixed top-0 left-0 right-0 z-50 transition-all duration-500 ${
+          scrolled
+            ? 'py-3 glass border-b border-white/10 shadow-xl backdrop-blur-3xl'
+            : 'py-5 bg-transparent'
+        }`}
+      >
+        <div className="container mx-auto px-6 md:px-12 flex items-center justify-between gap-6">
+          <a
+            href="#home"
+            className="flex flex-col items-center lg:items-start group cursor-pointer shrink-0"
           >
             <MostoLogo />
             <p className="header-font text-[8px] font-bold text-white/50 mt-1 tracking-[0.5em] uppercase transition-colors group-hover:text-[#00ff9d] text-center lg:text-left pl-4">
-              {PERSONAL_INFO.subtitle}
+              {headerContent.subtitle || PERSONAL_INFO.subtitle}
             </p>
           </a>
-          
-          <nav className="hidden lg:block ml-auto mr-12">
-            <ul className="flex items-center gap-10 header-font text-[10px] font-bold uppercase tracking-widest">
-              {['home', 'services', 'portfolio', 'about', 'contact'].map((item) => (
-                <li key={item}>
-                  <MagneticLink 
-                    href={`#${item}`} 
-                    active={activeTab === item}
-                    activeClassName="text-[#00ff9d] glow-accent"
-                    inactiveClassName="text-white/40 hover:text-[#00ff9d] aura-hover"
-                  >
-                    {item}
-                  </MagneticLink>
-                </li>
-              ))}
-            </ul>
+
+          {/* Upgraded Navigation Container: Subtle visible glass surface + modestly increased text size + balanced spacing */}
+          <nav
+            aria-label="Primary Navigation"
+            className="hidden lg:flex items-center justify-center mx-auto"
+          >
+            <div className="glass bg-white/[0.04] border border-white/10 backdrop-blur-2xl px-8 py-3 rounded-full shadow-[0_0_25px_rgba(0,255,157,0.06)]">
+              <ul className="flex items-center gap-9 header-font text-xs font-bold uppercase tracking-[0.2em]">
+                {navItemsList.map((item: any) => {
+                  const sectionId = (item.id || item.label || '').toLowerCase();
+                  const targetHref = item.href || `#${sectionId}`;
+                  return (
+                    <li key={sectionId}>
+                      <MagneticLink
+                        href={targetHref}
+                        active={activeTab === sectionId}
+                        activeClassName="text-[#00ff9d] glow-accent"
+                        inactiveClassName="text-white/60 hover:text-[#00ff9d] aura-hover"
+                      >
+                        {item.label}
+                      </MagneticLink>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
           </nav>
 
-          <RayButton 
-            href={PERSONAL_INFO.mainPortfolio} 
-            target="_blank" 
-            className="hidden sm:inline-flex"
-          >
-            <span className="header-font px-6 py-2 text-[8px] font-black uppercase tracking-widest text-white leading-tight">
-               ACCESS PORTFOLIO
-            </span>
-          </RayButton>
+          <div className="flex items-center gap-3 shrink-0">
+            <RayButton
+              href={headerContent.ctaHref || PERSONAL_INFO.mainPortfolio}
+              target="_blank"
+              className="hidden sm:inline-flex"
+            >
+              <span className="header-font px-6 py-2 text-[9px] font-black uppercase tracking-widest text-white leading-tight">
+                {headerContent.ctaText || 'ACCESS PORTFOLIO'}
+              </span>
+            </RayButton>
+
+            {/* Mobile Menu Toggle Button */}
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen((prev) => !prev)}
+              aria-label="Toggle Navigation Menu"
+              className="lg:hidden glass w-10 h-10 rounded-xl border border-white/15 flex items-center justify-center text-white/80 hover:text-[#00ff9d] hover:border-[#00ff9d]/40 transition-colors cursor-pointer"
+            >
+              <i className={`fas ${mobileMenuOpen ? 'fa-xmark' : 'fa-bars'} text-sm`}></i>
+            </button>
+          </div>
         </div>
+
+        {/* Responsive Mobile & Tablet Navigation Drawer */}
+        {mobileMenuOpen && (
+          <div className="lg:hidden container mx-auto px-6 pt-3 pb-2">
+            <div className="glass bg-[#020205]/95 border border-white/10 rounded-2xl p-4 backdrop-blur-2xl shadow-2xl space-y-2">
+              {navItemsList.map((item: any) => {
+                const sectionId = (item.id || item.label || '').toLowerCase();
+                const targetHref = item.href || `#${sectionId}`;
+                const isActive = activeTab === sectionId;
+                return (
+                  <a
+                    key={sectionId}
+                    href={targetHref}
+                    onClick={() => setMobileMenuOpen(false)}
+                    className={`block px-4 py-2.5 rounded-xl header-font text-xs font-bold uppercase tracking-[0.2em] transition-all ${
+                      isActive
+                        ? 'bg-[#00ff9d]/15 text-[#00ff9d] border border-[#00ff9d]/30'
+                        : 'text-white/70 hover:text-white hover:bg-white/5'
+                    }`}
+                  >
+                    {item.label}
+                  </a>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </header>
 
       {/* Hero Section */}
-      <section id="home" className="min-h-screen flex items-center justify-center pt-32 sm:pt-28 md:pt-24 pb-8 px-4 sm:px-6 text-center">
+      <section id="home" className="min-h-screen flex items-center justify-center pt-36 sm:pt-36 md:pt-32 pb-8 px-4 sm:px-6 text-center">
         <div 
           className="container mx-auto flex flex-col items-center transition-all duration-[1200ms] cubic-bezier(0.16, 1, 0.3, 1)"
           style={{
@@ -188,11 +421,13 @@ const PublicWebsite: React.FC = () => {
           }}
         >
           {/* Tagline */}
-          <div className="inline-block header-font px-8 py-2 rounded-full glass bg-white/[0.02] border border-white/10 mb-4 animate-subtle-float">
-            <span className="text-[10px] font-black tracking-[0.4em] uppercase text-transparent bg-clip-text bg-gradient-to-r from-[#00ff9d] via-cyan-400 to-purple-500">
-              {PERSONAL_INFO.tagline}
-            </span>
-          </div>
+          {heroContent.availabilityVisible !== false && (
+            <div className="inline-block header-font px-8 py-2 rounded-full glass bg-white/[0.02] border border-white/10 mb-4 animate-subtle-float">
+              <span className="text-[10px] font-black tracking-[0.4em] uppercase text-transparent bg-clip-text bg-gradient-to-r from-[#00ff9d] via-cyan-400 to-purple-500">
+                {heroContent.availabilityText || PERSONAL_INFO.tagline}
+              </span>
+            </div>
+          )}
           
           {/* Auto-playing Showreel Replacement */}
           <VideoPlayer />
@@ -205,7 +440,7 @@ const PublicWebsite: React.FC = () => {
               textShadow: `0 0 20px ${videoColor}30`,
             }}
           >
-            Advanced motion graphics and cinematic post-production for modern brands.
+            {heroContent.headline || 'Advanced motion graphics and cinematic post-production for modern brands.'}
           </p>
 
           {/* Call to Action Group - Extremely Tight Spacing */}
@@ -213,18 +448,18 @@ const PublicWebsite: React.FC = () => {
             {/* Action Buttons */}
             <div className="flex flex-col sm:flex-row gap-2 justify-center header-font">
               <RayButton 
-                href={PERSONAL_INFO.drivePortfolio} 
+                href={heroContent.primaryCtaHref || PERSONAL_INFO.drivePortfolio} 
                 target="_blank"
               >
                 <span className="px-10 py-3 font-bold text-[11px] tracking-widest text-white leading-tight">
-                  VIEW WORK
+                  {heroContent.primaryCtaText || 'VIEW WORK'}
                 </span>
               </RayButton>
               <RayButton 
-                href="#contact"
+                href={heroContent.secondaryCtaHref || '#contact'}
               >
                 <span className="px-10 py-3 font-bold text-[11px] tracking-widest text-white leading-tight">
-                  GET IN TOUCH
+                  {heroContent.secondaryCtaText || 'GET IN TOUCH'}
                 </span>
               </RayButton>
             </div>
@@ -254,11 +489,11 @@ const PublicWebsite: React.FC = () => {
             {/* Access Portfolio - Same tight gap */}
             <div>
               <RayButton 
-                href={PERSONAL_INFO.mainPortfolio} 
+                href={heroContent.tertiaryCtaHref || PERSONAL_INFO.mainPortfolio} 
                 target="_blank"
               >
                 <span className="px-8 py-2.5 text-[10px] font-black uppercase tracking-widest text-white leading-tight">
-                  ACCESS PORTFOLIO
+                  {heroContent.tertiaryCtaText || 'ACCESS PORTFOLIO'}
                 </span>
               </RayButton>
             </div>
@@ -267,247 +502,362 @@ const PublicWebsite: React.FC = () => {
       </section>
 
       {/* Services Section */}
-      <section id="services" className="py-16 px-6">
-        <ScrollReveal forceVisible={revealStage >= 2}>
-          <div className="container mx-auto max-w-6xl">
-            <div className="text-center mb-12">
-              <h2 className="header-font text-[10px] font-bold text-white tracking-[1em] mb-4 uppercase opacity-100">Expertise</h2>
-              <h3 className="header-font text-3xl md:text-5xl font-black text-white tracking-[0.3em] uppercase transition-all duration-500 hover:text-transparent hover:bg-clip-text hover:bg-gradient-to-r hover:from-[#00ff9d] hover:to-cyan-400 hover:scale-105 cursor-pointer select-none drop-shadow-[0_0_15px_rgba(0,255,157,0.3)]">Core Services</h3>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8 justify-center">
-              {SERVICES.map((service) => (
-                <ServiceCard 
-                  key={service.id} 
-                  service={service} 
-                  videoColor={videoColor} 
-                />
-              ))}
-            </div>
-          </div>
-        </ScrollReveal>
-      </section>
-
-      {/* Portfolio Showcase */}
-      <section id="portfolio" className="py-16 px-6 bg-white/[0.001]">
-        <ScrollReveal forceVisible={revealStage >= 3}>
-          <div className="container mx-auto max-w-7xl">
-            <div className="flex flex-col md:flex-row md:items-end justify-between mb-10 gap-8">
-              <div>
-                <h2 className="header-font text-[10px] font-bold text-[#00ff9d] tracking-[1em] mb-3 uppercase">Selected Work</h2>
-                <GalleryTitle />
-              </div>
-              <a href={PERSONAL_INFO.drivePortfolio} target="_blank" className="aura-hover header-font text-gray-500 hover:text-white font-bold text-[11px] tracking-widest border-b border-white/10 pb-2 uppercase group transition-all">
-                VIEW DRIVE ARCHIVE <i className="fas fa-arrow-right-long ml-4 transition-transform group-hover:translate-x-1"></i>
-              </a>
-            </div>
-
-            {/* Upgraded Modular Sidebar Gallery */}
-            <SidebarGallery />
-          </div>
-        </ScrollReveal>
-      </section>
-
-      {/* About Section */}
-      <section id="about" className="py-16 px-6">
-        <div className="container mx-auto max-w-6xl">
-          {/* Top Row: Name & Description */}
-          <div className="mb-16">
-            <div className="space-y-6 text-center lg:text-left">
-              <div>
-                <h2 className="header-font text-[11px] font-bold text-[#ffffff] tracking-[1em] mb-4 uppercase">The Producer</h2>
-                <h3 className="header-font text-5xl md:text-7xl lg:text-8xl font-black tracking-tighter text-white uppercase leading-[1.1]">
-                  <DynamicName />
+      {servicesContent.visible !== false && (
+        <section id="services" className="py-16 px-6">
+          <ScrollReveal forceVisible={revealStage >= 2}>
+            <div className="container mx-auto max-w-6xl">
+              <div className="text-center mb-12">
+                <h2 className="header-font text-[10px] font-bold text-white tracking-[1em] mb-4 uppercase opacity-100">
+                  {servicesContent.eyebrow || 'Expertise'}
+                </h2>
+                <h3 className="header-font text-3xl md:text-5xl font-black text-white tracking-[0.3em] uppercase transition-all duration-500 hover:text-transparent hover:bg-clip-text hover:bg-gradient-to-r hover:from-[#00ff9d] hover:to-cyan-400 hover:scale-105 cursor-pointer select-none drop-shadow-[0_0_15px_rgba(0,255,157,0.3)]">
+                  {servicesContent.heading || 'Core Services'}
                 </h3>
               </div>
 
-              <p className="text-gray-300 text-base md:text-lg leading-relaxed font-medium opacity-90 italic tracking-tight max-w-4xl mx-auto lg:mx-0">
-                I have experience in Graphics Design, Motion Design & Video Editing helping businesses like yours. I'm excited about your project and confident I can deliver high-quality results that exceed your expectations. Let's work together to make this a success!
-              </p>
-            </div>
-          </div>
-
-          <ScrollReveal>
-            {/* Second Row: Skills Column on Left, Testimonials next to it on Right */}
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 items-start">
-              {/* Skills Column (Left, spans 5 cols on desktop) */}
-              <div className="lg:col-span-5 space-y-6">
-                <div>
-                  <h2 className="header-font text-[11px] font-bold scifi-text-mask tracking-[1em] mb-6 uppercase text-center lg:text-left">Skills & Expertise</h2>
-                </div>
-                
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-4">
-                  {SKILLS.map((skill) => (
-                    <SkillRow key={skill.name} skill={skill} />
-                  ))}
-                  
-                  {/* Get CV embedded directly in the column with a playful cartoon pointing character and scaling pulse effects */}
-                  <div className="flex items-center gap-3 w-full">
-                    <CartoonCharacter />
-                    <a 
-                      href={PERSONAL_INFO.resumeUrl} 
-                      target="_blank" 
-                      className="flex-1 flex items-center gap-4 p-4 rounded-xl group transition-all duration-300 aura-hover bg-[#00ff9d]/5 border border-[#00ff9d]/20 hover:border-[#00ff9d] hover:bg-[#00ff9d]/10 hover:scale-[1.03] active:scale-95 relative overflow-hidden"
-                      style={{
-                        animation: 'cv-soft-pulse 3s infinite ease-in-out'
-                      }}
-                    >
-                      {/* Self-contained keyframe animation for standard continuous button pulse shadow */}
-                      <style>{`
-                        @keyframes cv-soft-pulse {
-                          0%, 100% {
-                            box-shadow: 0 0 0 0 rgba(0, 255, 157, 0);
-                          }
-                          50% {
-                            box-shadow: 0 0 15px 1px rgba(0, 255, 157, 0.12);
-                          }
-                        }
-                      `}</style>
-                      <div className="w-10 h-10 rounded-lg bg-[#00ff9d]/10 flex items-center justify-center transition-all group-hover:bg-[#00ff9d]/20 group-hover:scale-105 duration-300">
-                        <i className="fas fa-file-pdf text-lg text-[#00ff9d] transition-transform group-hover:scale-110"></i>
-                      </div>
-                      <span className="header-font text-[10px] font-black text-[#00ff9d] group-hover:text-white uppercase tracking-widest transition-colors duration-300">
-                        GET CV
-                      </span>
-                    </a>
-
-                    {/* Subtle paper/document icon that gently floats or partially curls/unfurls with a smooth, continuous loop */}
-                    <div className="relative w-12 h-12 flex items-center justify-center shrink-0 select-none" style={{ perspective: '1000px' }}>
-                      <svg
-                        width="32"
-                        height="38"
-                        viewBox="0 0 32 38"
-                        fill="none"
-                        xmlns="http://www.w3.org/2000/svg"
-                        style={{
-                          animation: 'doc-float-curl 4s ease-in-out infinite',
-                          transformOrigin: 'bottom center',
-                        }}
-                      >
-                        <style>{`
-                          @keyframes doc-float-curl {
-                            0%, 100% {
-                              transform: translateY(0px) rotate(0deg) rotateY(0deg);
-                              filter: drop-shadow(0 2px 4px rgba(0, 255, 157, 0.1));
-                            }
-                            50% {
-                              transform: translateY(-6px) rotate(4deg) rotateY(-20deg);
-                              filter: drop-shadow(0 12px 16px rgba(0, 255, 157, 0.35));
-                            }
-                          }
-                          @keyframes corner-curl {
-                            0%, 100% {
-                              transform: scale(1);
-                            }
-                            50% {
-                              transform: scale(1.25) translate(-0.5px, 0.5px);
-                            }
-                          }
-                        `}</style>
-                        <path
-                          d="M2 2C2 0.895431 2.89543 0 4 0H20L30 10V36C30 37.1046 29.1046 38 28 38H4C2.89543 38 2 37.1046 2 36V2Z"
-                          fill="rgba(0, 255, 157, 0.03)"
-                          stroke="rgba(0, 255, 157, 0.25)"
-                          strokeWidth="1.5"
-                        />
-                        <path
-                          d="M20 0V10H30"
-                          stroke="rgba(0, 255, 157, 0.5)"
-                          strokeWidth="1.5"
-                          fill="rgba(0, 255, 157, 0.15)"
-                          style={{
-                            transformOrigin: '20px 10px',
-                            animation: 'corner-curl 4s ease-in-out infinite',
-                          }}
-                        />
-                        <line x1="6" y1="16" x2="26" y2="16" stroke="rgba(0, 255, 157, 0.4)" strokeWidth="1.5" strokeLinecap="round" />
-                        <line x1="6" y1="22" x2="22" y2="22" stroke="rgba(0, 255, 157, 0.4)" strokeWidth="1.5" strokeLinecap="round" />
-                        <line x1="6" y1="28" x2="18" y2="28" stroke="rgba(0, 255, 157, 0.3)" strokeWidth="1.5" strokeLinecap="round" />
-                        <circle cx="24" cy="28" r="2" fill="#00ff9d" className="animate-pulse" />
-                      </svg>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Testimonials Column (Right, spans 7 cols on desktop) */}
-              <div className="lg:col-span-7 relative space-y-6">
-                <div>
-                  <h2 className="header-font text-[11px] font-bold text-[#00ff9d] tracking-[1em] mb-6 uppercase text-center lg:text-left">Testimonials</h2>
-                </div>
-                <div className="grid gap-6">
-                  {REVIEWS.map((review, idx) => (
-                    <TestimonialCard key={idx} review={review} />
-                  ))}
-                </div>
-                
-                <div className="mt-8 flex justify-center lg:justify-start">
-                  <div className="px-6 py-3 rounded-full border border-[#00ff9d]/30 bg-[#00ff9d]/5 backdrop-blur-3xl flex items-center gap-3">
-                    <div className="w-2 h-2 rounded-full bg-[#00ff9d] animate-pulse"></div>
-                    <span className="header-font text-[10px] font-black text-[#00ff9d] uppercase tracking-widest">100% Project Success Rate</span>
-                  </div>
-                </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8 justify-center">
+                {dynamicServices.map((service: any) => (
+                  <ServiceCard 
+                    key={service.id || service.title} 
+                    service={service} 
+                    videoColor={videoColor} 
+                  />
+                ))}
               </div>
             </div>
           </ScrollReveal>
-        </div>
-      </section>
+        </section>
+      )}
 
-      {/* Contact Section */}
-      <section id="contact" className="py-16 px-6">
-        <ScrollReveal>
+      {/* Portfolio Showcase */}
+      {portfolioContent.visible !== false && (
+        <section id="portfolio" className="py-16 px-6 bg-white/[0.001]">
+          <ScrollReveal forceVisible={revealStage >= 3}>
+            <div className="container mx-auto max-w-7xl">
+              <div className="flex flex-col md:flex-row md:items-end justify-between mb-10 gap-8">
+                <div>
+                  <h2 className="header-font text-[10px] font-bold text-[#00ff9d] tracking-[1em] mb-3 uppercase">
+                    {portfolioContent.eyebrow || 'Selected Work'}
+                  </h2>
+                  <GalleryTitle />
+                </div>
+                <a
+                  href={portfolioContent.archiveCtaUrl || PERSONAL_INFO.drivePortfolio}
+                  target="_blank"
+                  className="aura-hover header-font text-gray-500 hover:text-white font-bold text-[11px] tracking-widest border-b border-white/10 pb-2 uppercase group transition-all"
+                >
+                  {portfolioContent.archiveCtaLabel || 'VIEW DRIVE ARCHIVE'}{' '}
+                  <i className="fas fa-arrow-right-long ml-4 transition-transform group-hover:translate-x-1"></i>
+                </a>
+              </div>
+
+              {/* Upgraded Modular Sidebar Gallery */}
+              <SidebarGallery />
+            </div>
+          </ScrollReveal>
+        </section>
+      )}
+
+      {/* About Section */}
+      {aboutContent.visible !== false && (
+        <section id="about" className="py-16 px-6">
           <div className="container mx-auto max-w-6xl">
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-12">
-              <div>
-                <h2 className="header-font text-[11px] font-bold text-[#00ff9d] tracking-[1em] mb-6 uppercase">Direct Bridge</h2>
-                {/* START PROJECT - Two lines with two colors */}
-                <StartProjectArea />
-                
-                <div className="space-y-8 mt-12">
-                  <div className="flex gap-8 items-center group cursor-pointer aura-hover" onClick={() => window.location.href=`mailto:${PERSONAL_INFO.email}`}>
-                    <div className="w-14 h-14 rounded-xl border border-white/10 flex items-center justify-center text-xl transition-all group-hover:border-white">
-                      <i className="far fa-envelope"></i>
-                    </div>
-                    <div>
-                      <h5 className="header-font text-[10px] font-bold text-white/20 mb-1 tracking-widest uppercase">Email Protocol</h5>
-                      <p className="text-lg font-bold text-white group-hover:text-[#00ff9d] transition-all">{PERSONAL_INFO.email}</p>
+            {/* Top Row: Name & Description */}
+            <div className="mb-16">
+              <div className="space-y-6 text-center lg:text-left">
+                <div>
+                  <h2 className="header-font text-[11px] font-bold text-[#ffffff] tracking-[1em] mb-4 uppercase">
+                    {aboutContent.badgeText || 'The Producer'}
+                  </h2>
+                  <h3 className="header-font text-5xl md:text-7xl lg:text-8xl font-black tracking-tighter text-white uppercase leading-[1.1]">
+                    <DynamicName />
+                  </h3>
+                </div>
+
+                <p className="text-gray-300 text-base md:text-lg leading-relaxed font-medium opacity-90 italic tracking-tight max-w-4xl mx-auto lg:mx-0">
+                  {aboutContent.bioParagraph1 ||
+                    "I have experience in Graphics Design, Motion Design & Video Editing helping businesses like yours. I'm excited about your project and confident I can deliver high-quality results that exceed your expectations. Let's work together to make this a success!"}
+                </p>
+              </div>
+            </div>
+
+            <ScrollReveal>
+              {/* Second Row: Skills Column on Left, Testimonials next to it on Right */}
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 items-start">
+                {/* Skills Column (Left, spans 5 cols on desktop) */}
+                <div className="lg:col-span-5 space-y-6">
+                  <div>
+                    <h2 className="header-font text-[11px] font-bold scifi-text-mask tracking-[1em] mb-6 uppercase text-center lg:text-left">
+                      {aboutContent.skillsHeading || 'Skills & Expertise'}
+                    </h2>
+                  </div>
+                  
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-4">
+                    {dynamicSkills.map((skill: any) => (
+                      <SkillRow key={skill.name} skill={skill} />
+                    ))}
+                    
+                    {/* Get CV embedded directly in the column with a playful cartoon pointing character and scaling pulse effects */}
+                    <div className="flex items-center gap-3 w-full">
+                      <CartoonCharacter />
+                      <a 
+                        href={aboutContent.resumeUrl || PERSONAL_INFO.resumeUrl} 
+                        target="_blank" 
+                        className="flex-1 flex items-center gap-4 p-4 rounded-xl group transition-all duration-300 aura-hover bg-[#00ff9d]/5 border border-[#00ff9d]/20 hover:border-[#00ff9d] hover:bg-[#00ff9d]/10 hover:scale-[1.03] active:scale-95 relative overflow-hidden"
+                        style={{
+                          animation: 'cv-soft-pulse 3s infinite ease-in-out'
+                        }}
+                      >
+                        {/* Self-contained keyframe animation for standard continuous button pulse shadow */}
+                        <style>{`
+                          @keyframes cv-soft-pulse {
+                            0%, 100% {
+                              box-shadow: 0 0 0 0 rgba(0, 255, 157, 0);
+                            }
+                            50% {
+                              box-shadow: 0 0 15px 1px rgba(0, 255, 157, 0.12);
+                            }
+                          }
+                        `}</style>
+                        <div className="w-10 h-10 rounded-lg bg-[#00ff9d]/10 flex items-center justify-center transition-all group-hover:bg-[#00ff9d]/20 group-hover:scale-105 duration-300">
+                          <i className="fas fa-file-pdf text-lg text-[#00ff9d] transition-transform group-hover:scale-110"></i>
+                        </div>
+                        <span className="header-font text-[10px] font-black text-[#00ff9d] group-hover:text-white uppercase tracking-widest transition-colors duration-300">
+                          {aboutContent.resumeLabel || 'GET CV'}
+                        </span>
+                      </a>
+
+                      {/* Subtle paper/document icon that gently floats or partially curls/unfurls with a smooth, continuous loop */}
+                      <div className="relative w-12 h-12 flex items-center justify-center shrink-0 select-none" style={{ perspective: '1000px' }}>
+                        <svg
+                          width="32"
+                          height="38"
+                          viewBox="0 0 32 38"
+                          fill="none"
+                          xmlns="http://www.w3.org/2000/svg"
+                          style={{
+                            animation: 'doc-float-curl 4s ease-in-out infinite',
+                            transformOrigin: 'bottom center',
+                          }}
+                        >
+                          <style>{`
+                            @keyframes doc-float-curl {
+                              0%, 100% {
+                                transform: translateY(0px) rotate(0deg) rotateY(0deg);
+                                filter: drop-shadow(0 2px 4px rgba(0, 255, 157, 0.1));
+                              }
+                              50% {
+                                transform: translateY(-6px) rotate(4deg) rotateY(-20deg);
+                                filter: drop-shadow(0 12px 16px rgba(0, 255, 157, 0.35));
+                              }
+                            }
+                            @keyframes corner-curl {
+                              0%, 100% {
+                                transform: scale(1);
+                              }
+                              50% {
+                                transform: scale(1.25) translate(-0.5px, 0.5px);
+                              }
+                            }
+                          `}</style>
+                          <path
+                            d="M2 2C2 0.895431 2.89543 0 4 0H20L30 10V36C30 37.1046 29.1046 38 28 38H4C2.89543 38 2 37.1046 2 36V2Z"
+                            fill="rgba(0, 255, 157, 0.03)"
+                            stroke="rgba(0, 255, 157, 0.25)"
+                            strokeWidth="1.5"
+                          />
+                          <path
+                            d="M20 0V10H30"
+                            stroke="rgba(0, 255, 157, 0.5)"
+                            strokeWidth="1.5"
+                            fill="rgba(0, 255, 157, 0.15)"
+                            style={{
+                              transformOrigin: '20px 10px',
+                              animation: 'corner-curl 4s ease-in-out infinite',
+                            }}
+                          />
+                          <line x1="6" y1="16" x2="26" y2="16" stroke="rgba(0, 255, 157, 0.4)" strokeWidth="1.5" strokeLinecap="round" />
+                          <line x1="6" y1="22" x2="22" y2="22" stroke="rgba(0, 255, 157, 0.4)" strokeWidth="1.5" strokeLinecap="round" />
+                          <line x1="6" y1="28" x2="18" y2="28" stroke="rgba(0, 255, 157, 0.3)" strokeWidth="1.5" strokeLinecap="round" />
+                          <circle cx="24" cy="28" r="2" fill="#00ff9d" className="animate-pulse" />
+                        </svg>
+                      </div>
                     </div>
                   </div>
-                  <div className="flex gap-8 items-center group cursor-pointer aura-hover" onClick={() => window.open(`https://wa.me/${PERSONAL_INFO.whatsappNumber}`, '_blank')}>
-                    <div className="w-14 h-14 rounded-xl border border-white/10 flex items-center justify-center text-xl transition-all group-hover:border-white">
-                      <i className="fab fa-whatsapp"></i>
-                    </div>
-                    <div>
-                      <h5 className="header-font text-[10px] font-bold text-white/20 mb-1 tracking-widest uppercase">WhatsApp Direct</h5>
-                      <p className="text-lg font-bold text-white group-hover:text-[#00ff9d] transition-all">{PERSONAL_INFO.phone}</p>
+                </div>
+
+                {/* Testimonials Column (Right, spans 7 cols on desktop) */}
+                <div className="lg:col-span-7 relative space-y-6">
+                  <div>
+                    <h2 className="header-font text-[11px] font-bold text-[#00ff9d] tracking-[1em] mb-6 uppercase text-center lg:text-left">
+                      {aboutContent.testimonialsHeading || 'Testimonials'}
+                    </h2>
+                  </div>
+                  <div className="grid gap-6">
+                    {dynamicReviews.map((review: any, idx: number) => (
+                      <TestimonialCard key={idx} review={review} />
+                    ))}
+                  </div>
+                  
+                  <div className="mt-8 flex justify-center lg:justify-start">
+                    <div className="px-6 py-3 rounded-full border border-[#00ff9d]/30 bg-[#00ff9d]/5 backdrop-blur-3xl flex items-center gap-3">
+                      <div className="w-2 h-2 rounded-full bg-[#00ff9d] animate-pulse"></div>
+                      <span className="header-font text-[10px] font-black text-[#00ff9d] uppercase tracking-widest">
+                        {aboutContent.successBadgeText || '100% Project Success Rate'}
+                      </span>
                     </div>
                   </div>
                 </div>
               </div>
+            </ScrollReveal>
+          </div>
+        </section>
+      )}
 
-              <div className="glass p-12 rounded-[2.5rem] shadow-xl border border-white/5 relative overflow-hidden">
-                <form className="space-y-6 relative z-10" onSubmit={handleInquiry}>
-                  <div className="space-y-3">
-                    <label className="header-font text-[10px] font-bold text-white/20 ml-6 uppercase tracking-widest">Identity</label>
-                    <input type="text" required value={formData.name} onChange={(e) => setFormData({...formData, name: e.target.value})} placeholder="NAME / BRAND" className="w-full bg-white/[0.03] border border-white/5 rounded-xl px-6 py-4 focus:outline-none focus:border-[#00ff9d]/20 transition-all font-bold text-[11px] text-white placeholder-white/65 placeholder:text-white/65 uppercase tracking-widest" />
+      {/* Contact Section */}
+      {contactContent.visible !== false && (
+        <section id="contact" className="py-16 px-6">
+          <ScrollReveal>
+            <div className="container mx-auto max-w-6xl">
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-12">
+                <div>
+                  <h2 className="header-font text-[11px] font-bold text-[#00ff9d] tracking-[1em] mb-6 uppercase">
+                    {contactContent.eyebrow || 'Direct Bridge'}
+                  </h2>
+                  {/* START PROJECT - Two lines with two colors */}
+                  <StartProjectArea />
+                  
+                  <div className="space-y-8 mt-12">
+                    <div className="flex gap-8 items-center group cursor-pointer aura-hover" onClick={() => window.location.href=`mailto:${contactContent.email || PERSONAL_INFO.email}`}>
+                      <div className="w-14 h-14 rounded-xl border border-white/10 flex items-center justify-center text-xl transition-all group-hover:border-white">
+                        <i className="far fa-envelope"></i>
+                      </div>
+                      <div>
+                        <h5 className="header-font text-[10px] font-bold text-white/20 mb-1 tracking-widest uppercase">
+                          {contactContent.emailLabel || 'Email Protocol'}
+                        </h5>
+                        <p className="text-lg font-bold text-white group-hover:text-[#00ff9d] transition-all">
+                          {contactContent.email || PERSONAL_INFO.email}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex gap-8 items-center group cursor-pointer aura-hover" onClick={() => window.open(`https://wa.me/${contactContent.whatsappNumber || PERSONAL_INFO.whatsappNumber}`, '_blank')}>
+                      <div className="w-14 h-14 rounded-xl border border-white/10 flex items-center justify-center text-xl transition-all group-hover:border-white">
+                        <i className="fab fa-whatsapp"></i>
+                      </div>
+                      <div>
+                        <h5 className="header-font text-[10px] font-bold text-white/20 mb-1 tracking-widest uppercase">
+                          {contactContent.whatsappLabel || 'WhatsApp Direct'}
+                        </h5>
+                        <p className="text-lg font-bold text-white group-hover:text-[#00ff9d] transition-all">
+                          {contactContent.phone || PERSONAL_INFO.phone}
+                        </p>
+                      </div>
+                    </div>
                   </div>
-                  <div className="space-y-3">
-                    <label className="header-font text-[10px] font-bold text-white/20 ml-6 uppercase tracking-widest">Return Channel</label>
-                    <input type="email" required value={formData.email} onChange={(e) => setFormData({...formData, email: e.target.value})} placeholder="EMAIL ADDRESS" className="w-full bg-white/[0.03] border border-white/5 rounded-xl px-6 py-4 focus:outline-none focus:border-[#00ff9d]/20 transition-all font-bold text-[11px] text-white placeholder-white/65 placeholder:text-white/65 uppercase tracking-widest" />
+                </div>
+
+                {contactContent.formVisible !== false && (
+                  <div className="glass p-12 rounded-[2.5rem] shadow-xl border border-white/5 relative overflow-hidden">
+                    <form className="space-y-6 relative z-10" onSubmit={handleInquiry} noValidate>
+                      {/* Anti-spam honeypot field (hidden from human visitors) */}
+                      <input
+                        type="text"
+                        name="website_url_hp"
+                        tabIndex={-1}
+                        autoComplete="off"
+                        value={formData.honeypot}
+                        onChange={(e) => setFormData({ ...formData, honeypot: e.target.value })}
+                        className="hidden"
+                        aria-hidden="true"
+                      />
+
+                      <div className="space-y-3">
+                        <label className="header-font text-[10px] font-bold text-white/20 ml-6 uppercase tracking-widest">Identity</label>
+                        <input
+                          type="text"
+                          required
+                          value={formData.name}
+                          onChange={(e) => {
+                            setFormData({ ...formData, name: e.target.value });
+                            if (formStatus.type !== 'idle') setFormStatus({ type: 'idle' });
+                          }}
+                          placeholder="NAME / BRAND"
+                          className="w-full bg-white/[0.03] border border-white/5 rounded-xl px-6 py-4 focus:outline-none focus:border-[#00ff9d]/20 transition-all font-bold text-[11px] text-white placeholder-white/65 placeholder:text-white/65 uppercase tracking-widest"
+                        />
+                      </div>
+                      <div className="space-y-3">
+                        <label className="header-font text-[10px] font-bold text-white/20 ml-6 uppercase tracking-widest">Return Channel</label>
+                        <input
+                          type="email"
+                          required
+                          value={formData.email}
+                          onChange={(e) => {
+                            setFormData({ ...formData, email: e.target.value });
+                            if (formStatus.type !== 'idle') setFormStatus({ type: 'idle' });
+                          }}
+                          placeholder="EMAIL ADDRESS"
+                          className="w-full bg-white/[0.03] border border-white/5 rounded-xl px-6 py-4 focus:outline-none focus:border-[#00ff9d]/20 transition-all font-bold text-[11px] text-white placeholder-white/65 placeholder:text-white/65 uppercase tracking-widest"
+                        />
+                      </div>
+                      <div className="space-y-3">
+                        <label className="header-font text-[10px] font-bold text-white/20 ml-6 uppercase tracking-widest">Mission Details</label>
+                        <textarea
+                          rows={4}
+                          required
+                          value={formData.message}
+                          onChange={(e) => {
+                            setFormData({ ...formData, message: e.target.value });
+                            if (formStatus.type !== 'idle') setFormStatus({ type: 'idle' });
+                          }}
+                          placeholder="DESCRIBE YOUR CREATIVE VISION"
+                          className="w-full bg-white/[0.03] border border-white/5 rounded-xl px-6 py-8 focus:outline-none focus:border-[#00ff9d]/20 transition-all font-bold text-[11px] text-white placeholder-white/65 placeholder:text-white/65 resize-none uppercase tracking-widest"
+                        ></textarea>
+                      </div>
+
+                      {formStatus.type === 'error' && (
+                        <div className="p-3.5 rounded-xl bg-red-500/10 border border-red-500/30 text-red-300 text-xs font-mono flex items-center gap-2">
+                          <i className="fas fa-circle-exclamation"></i>
+                          <span>{formStatus.message}</span>
+                        </div>
+                      )}
+
+                      {formStatus.type === 'success' && (
+                        <div className="p-3.5 rounded-xl bg-[#00ff9d]/10 border border-[#00ff9d]/30 text-[#00ff9d] text-xs font-mono space-y-2">
+                          <div className="flex items-center gap-2">
+                            <i className="fas fa-circle-check"></i>
+                            <span>{formStatus.message}</span>
+                          </div>
+                          <div className="flex items-center gap-3 pt-1">
+                            <a
+                              href={`mailto:${contactContent.email || PERSONAL_INFO.email}?subject=${encodeURIComponent(
+                                `Project Inquiry from ${formData.name}`
+                              )}&body=${encodeURIComponent(formData.message)}`}
+                              className="underline text-white/80 hover:text-white text-[11px]"
+                            >
+                              Or send via Email Client →
+                            </a>
+                          </div>
+                        </div>
+                      )}
+
+                      <button
+                        type="submit"
+                        disabled={formStatus.type === 'submitting'}
+                        className="glass-btn w-full text-white py-4 rounded-xl font-bold header-font tracking-widest text-[13px] aura-hover shadow-lg hover:border-[#00ff9d] uppercase transition-all disabled:opacity-50 cursor-pointer"
+                      >
+                        {formStatus.type === 'submitting'
+                          ? 'PREPARING CHANNEL...'
+                          : contactContent.submitButtonText || 'SEND MESSAGE'}
+                      </button>
+                    </form>
                   </div>
-                  <div className="space-y-3">
-                    <label className="header-font text-[10px] font-bold text-white/20 ml-6 uppercase tracking-widest">Mission Details</label>
-                    <textarea rows={4} required value={formData.message} onChange={(e) => setFormData({...formData, message: e.target.value})} placeholder="DESCRIBE YOUR CREATIVE VISION" className="w-full bg-white/[0.03] border border-white/5 rounded-xl px-6 py-8 focus:outline-none focus:border-[#00ff9d]/20 transition-all font-bold text-[11px] text-white placeholder-white/65 placeholder:text-white/65 resize-none uppercase tracking-widest"></textarea>
-                  </div>
-                  <button type="submit" className="glass-btn w-full text-white py-4 rounded-xl font-bold header-font tracking-widest text-[13px] aura-hover shadow-lg hover:border-[#00ff9d] uppercase transition-all">
-                    SEND MESSAGE
-                  </button>
-                </form>
+                )}
               </div>
             </div>
-          </div>
-        </ScrollReveal>
-      </section>
+          </ScrollReveal>
+        </section>
+      )}
 
       {/* Footer */}
       <footer className="py-16 border-t border-white/5 text-center bg-white/[0.01]">
@@ -522,11 +872,12 @@ const PublicWebsite: React.FC = () => {
                 key={s.platform} 
                 href={s.url} 
                 target="_blank" 
+                rel="noopener noreferrer"
                 title={s.platform}
                 className={`glass-btn flex items-center justify-center w-11 h-11 rounded-full border transition-all aura-hover text-white/60 hover:text-[#00ff9d] hover:scale-110
                   ${s.platform === 'LinkedIn' ? 'border-blue-500/30' : 
                     s.platform === 'YouTube' ? 'border-red-500/30' : 
-                    s.platform === 'Behance' ? 'border-cyan-400/30' : 
+                    s.platform === 'Pinterest' ? 'border-rose-500/30 hover:border-rose-400' : 
                     s.platform === 'Upwork' ? 'border-emerald-500/30 hover:border-emerald-400' : 
                     'border-purple-500/30'}`}
               >
@@ -543,7 +894,7 @@ const PublicWebsite: React.FC = () => {
 
           <div className="flex flex-col sm:flex-row items-center justify-center gap-3 text-xs font-mono">
             <p className="header-font text-[10px] text-white/30 font-bold tracking-[2em] select-none uppercase">
-              &copy; {new Date().getFullYear()} {PERSONAL_INFO.brand}
+              &copy; {new Date().getFullYear()} {footerContent.copyrightText || PERSONAL_INFO.brand}
             </p>
             <span className="hidden sm:inline text-white/20">•</span>
             <button
@@ -554,6 +905,11 @@ const PublicWebsite: React.FC = () => {
               <span>CMS Admin Portal</span>
             </button>
           </div>
+          {footerContent.tagline && (
+            <p className="text-[11px] font-mono text-white/35 mt-2">
+              {footerContent.tagline}
+            </p>
+          )}
         </div>
       </footer>
 
@@ -602,26 +958,30 @@ const AppRouter: React.FC = () => {
   const { role, isLoading } = useAuth();
 
   if (currentPath.startsWith('/admin')) {
+    const loadingFallback = (
+      <div className="min-h-screen bg-[#020205] text-white flex flex-col items-center justify-center space-y-3">
+        <div className="w-10 h-10 rounded-full border-2 border-[#00ff9d] border-t-transparent animate-spin" />
+        <p className="font-mono text-xs text-white/50 tracking-widest uppercase">
+          Verifying Authorization...
+        </p>
+      </div>
+    );
+
     if (isLoading) {
-      return (
-        <div className="min-h-screen bg-[#020205] text-white flex flex-col items-center justify-center space-y-3">
-          <div className="w-10 h-10 rounded-full border-2 border-[#00ff9d] border-t-transparent animate-spin" />
-          <p className="font-mono text-xs text-white/50 tracking-widest uppercase">
-            Verifying Authorization...
-          </p>
-        </div>
-      );
+      return loadingFallback;
     }
 
-    if (!role) {
-      return <AdminLogin onBackToPublic={() => navigate('/')} />;
-    }
-
-    if (role === 'moderator') {
-      return <ModeratorDashboard onBackToPublic={() => navigate('/')} />;
-    }
-
-    return <AdminLayout onBackToPublic={() => navigate('/')} />;
+    return (
+      <Suspense fallback={loadingFallback}>
+        {!role ? (
+          <AdminLogin onBackToPublic={() => navigate('/')} />
+        ) : role === 'moderator' ? (
+          <ModeratorDashboard onBackToPublic={() => navigate('/')} />
+        ) : (
+          <AdminLayout onBackToPublic={() => navigate('/')} />
+        )}
+      </Suspense>
+    );
   }
 
   return <PublicWebsite />;

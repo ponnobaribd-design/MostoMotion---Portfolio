@@ -18,15 +18,15 @@ export type GraphicDesignSub =
   | 'YouTube Thumbnails' 
   | 'AI Generated Concept Art';
 
-export type SubCategory = MotionGraphicsSub | VideoEditingSub | GraphicDesignSub;
+export type SubCategory = MotionGraphicsSub | VideoEditingSub | GraphicDesignSub | string;
 
-export type MediaOrientation = 'horizontal' | 'vertical';
-export type AspectRatio = '16:9' | '9:16' | '1:1';
+export type MediaOrientation = 'horizontal' | 'vertical' | 'square' | 'portrait';
+export type AspectRatio = '16:9' | '9:16' | '1:1' | '4:5';
 
 export interface GalleryMediaItem {
   id: string;
   title: string;
-  category: MediaCategory;
+  category: MediaCategory | string;
   subCategory: SubCategory;
   orientation: MediaOrientation;
   aspectRatio: AspectRatio;
@@ -38,6 +38,10 @@ export interface GalleryMediaItem {
   tags?: string[];
   metrics?: string;
   description?: string;
+  roleDeliverables?: string;
+  projectGoal?: string;
+  toolsUsed?: string;
+  outcome?: string;
 }
 
 export interface CategoryStructure {
@@ -45,3 +49,4 @@ export interface CategoryStructure {
   icon: string;
   subCategories: SubCategory[];
 }
+

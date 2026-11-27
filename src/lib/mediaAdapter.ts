@@ -77,6 +77,8 @@ export function parseMediaUrl(rawUrl: string): MediaParseResult {
       embedUrl: `https://drive.google.com/file/d/${fileId}/preview`,
       rawUrl: cleanUrl,
       isValid: true,
+      warningMessage:
+        'Google Drive links may have playback rate limits, permission restrictions, or inconsistent autoplay compared to direct MP4, YouTube, or Vimeo links.',
     };
   }
 

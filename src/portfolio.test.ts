@@ -34,11 +34,11 @@ test('Portfolio items have valid thumbnails and categories', () => {
   }
 });
 
-test('Social links contain active professional platforms', () => {
+test('Social links contain active professional platforms and exclude Behance', () => {
   const platforms = SOCIAL_LINKS.map(s => s.platform);
   assert.ok(platforms.includes('LinkedIn'), 'LinkedIn should be present');
   assert.ok(platforms.includes('YouTube'), 'YouTube should be present');
-  assert.ok(platforms.includes('Behance'), 'Behance should be present');
+  assert.ok(!platforms.includes('Behance'), 'Behance must be removed from public social links');
   assert.ok(platforms.includes('Upwork'), 'Upwork should be present');
 });
 

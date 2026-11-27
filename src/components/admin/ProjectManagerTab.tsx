@@ -2,6 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { useCMS } from '../../context/CMSDataContext';
 import { Project, CMSAspectRatio, ProjectStatus } from '../../types/cms';
 import { parseMediaUrl } from '../../lib/mediaAdapter';
+import SmartMediaRenderer from '../media/SmartMediaRenderer';
 
 export const ProjectManagerTab: React.FC = () => {
   const {
@@ -10,6 +11,9 @@ export const ProjectManagerTab: React.FC = () => {
     createProject,
     updateProject,
     deleteProject,
+    archiveProject,
+    restoreProject,
+    reorderProject,
     duplicateProject,
     togglePublish,
     toggleFeatured,
@@ -17,13 +21,15 @@ export const ProjectManagerTab: React.FC = () => {
 
   // Search and filter states
   const [searchQuery, setSearchQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'all' | ProjectStatus>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'archived' | ProjectStatus>('all');
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
 
   // Modal states
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingProject, setEditingProject] = useState<Project | null>(null);
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
+  const [showCaseStudyFields, setShowCaseStudyFields] = useState(false);
+  const [showModalPreview, setShowModalPreview] = useState(false);
 
   // Form states
   const [formData, setFormData] = useState<{
@@ -36,6 +42,12 @@ export const ProjectManagerTab: React.FC = () => {
     is_featured: boolean;
     is_published: boolean;
     status: ProjectStatus;
+    client_name: string;
+    project_date: string;
+    role_deliverables: string;
+    project_goal: string;
+    tools_used: string;
+    outcome: string;
   }>({
     title: '',
     description: '',
@@ -46,6 +58,12 @@ export const ProjectManagerTab: React.FC = () => {
     is_featured: false,
     is_published: true,
     status: 'published',
+    client_name: '',
+    project_date: '',
+    role_deliverables: '',
+    project_goal: '',
+    tools_used: '',
+    outcome: '',
   });
 
   const [formError, setFormError] = useState('');
@@ -79,7 +97,15 @@ export const ProjectManagerTab: React.FC = () => {
       is_featured: false,
       is_published: true,
       status: 'published',
+      client_name: '',
+      project_date: '',
+      role_deliverables: '',
+      project_goal: '',
+      tools_used: '',
+      outcome: '',
     });
+    setShowCaseStudyFields(false);
+    setShowModalPreview(false);
     setFormError('');
     setIsModalOpen(true);
   };
@@ -87,6 +113,14 @@ export const ProjectManagerTab: React.FC = () => {
   // Open Edit Modal
   const handleOpenEdit = (project: Project) => {
     setEditingProject(project);
+    const hasCaseMeta = Boolean(
+      project.client_name ||
+        project.project_date ||
+        project.role_deliverables ||
+        project.project_goal ||
+        project.tools_used ||
+        project.outcome
+    );
     setFormData({
       title: project.title,
       description: project.description || '',
@@ -97,7 +131,15 @@ export const ProjectManagerTab: React.FC = () => {
       is_featured: project.is_featured,
       is_published: project.is_published,
       status: project.status,
+      client_name: project.client_name || '',
+      project_date: project.project_date || '',
+      role_deliverables: project.role_deliverables || '',
+      project_goal: project.project_goal || '',
+      tools_used: project.tools_used || '',
+      outcome: project.outcome || '',
     });
+    setShowCaseStudyFields(hasCaseMeta);
+    setShowModalPreview(false);
     setFormError('');
     setIsModalOpen(true);
   };
@@ -121,12 +163,23 @@ export const ProjectManagerTab: React.FC = () => {
     setIsSubmitting(true);
     setFormError('');
 
+    const payload: Partial<Project> = {
+      ...formData,
+      status: formData.is_published ? 'published' : formData.status === 'published' ? 'draft' : formData.status,
+      client_name: formData.client_name.trim() || null,
+      project_date: formData.project_date.trim() || null,
+      role_deliverables: formData.role_deliverables.trim() || null,
+      project_goal: formData.project_goal.trim() || null,
+      tools_used: formData.tools_used.trim() || null,
+      outcome: formData.outcome.trim() || null,
+    };
+
     try {
       if (editingProject) {
-        const res = await updateProject(editingProject.id, formData);
+        const res = await updateProject(editingProject.id, payload);
         if (!res.success) throw new Error(res.error);
       } else {
-        const res = await createProject(formData);
+        const res = await createProject(payload);
         if (!res.success) throw new Error(res.error);
       }
       setIsModalOpen(false);
@@ -137,24 +190,35 @@ export const ProjectManagerTab: React.FC = () => {
     }
   };
 
-  // Filtered projects
+  // Filtered projects sorted by sort_order
   const filteredProjects = useMemo(() => {
-    return projects.filter((p) => {
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
-        const matchesTitle = p.title.toLowerCase().includes(q);
-        const matchesDesc = (p.description || '').toLowerCase().includes(q);
-        if (!matchesTitle && !matchesDesc) return false;
-      }
-      if (statusFilter !== 'all' && p.status !== statusFilter) {
-        return false;
-      }
-      if (categoryFilter !== 'all' && p.category_id !== categoryFilter) {
-        return false;
-      }
-      return true;
-    });
+    return [...projects]
+      .sort((a, b) => a.sort_order - b.sort_order)
+      .filter((p) => {
+        if (statusFilter === 'archived') {
+          if (!p.archived_at) return false;
+        } else {
+          if (p.archived_at) return false;
+          if (statusFilter !== 'all' && p.status !== statusFilter) {
+            return false;
+          }
+        }
+        if (searchQuery.trim()) {
+          const q = searchQuery.toLowerCase();
+          const matchesTitle = p.title.toLowerCase().includes(q);
+          const matchesDesc = (p.description || '').toLowerCase().includes(q);
+          const matchesClient = (p.client_name || '').toLowerCase().includes(q);
+          if (!matchesTitle && !matchesDesc && !matchesClient) return false;
+        }
+        if (categoryFilter !== 'all' && p.category_id !== categoryFilter) {
+          return false;
+        }
+        return true;
+      });
   }, [projects, searchQuery, statusFilter, categoryFilter]);
+
+  const activeProjectsCount = projects.filter((p) => !p.archived_at).length;
+  const archivedProjectsCount = projects.filter((p) => Boolean(p.archived_at)).length;
 
   // Live media preview in modal
   const livePreview = parseMediaUrl(formData.media_url);
@@ -168,7 +232,7 @@ export const ProjectManagerTab: React.FC = () => {
             Project Manager
           </h2>
           <p className="text-white/50 text-xs font-mono">
-            Create, curate, publish, and reorder video & design showcase items.
+            Create, curate, publish, archive, and reorder video & design showcase items.
           </p>
         </div>
 
@@ -189,7 +253,7 @@ export const ProjectManagerTab: React.FC = () => {
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search projects by title..."
+            placeholder="Search projects by title, description, or client..."
             className="w-full bg-black/50 border border-white/10 rounded-xl px-4 py-2 pl-9 text-xs font-mono text-white placeholder-white/30 focus:outline-none focus:border-[#00ff9d]"
           />
           <i className="fas fa-search absolute left-3 top-1/2 -translate-y-1/2 text-white/30 text-xs"></i>
@@ -203,11 +267,12 @@ export const ProjectManagerTab: React.FC = () => {
             onChange={(e) => setStatusFilter(e.target.value as any)}
             className="bg-black/50 border border-white/10 rounded-xl px-3 py-2 text-xs font-mono text-white focus:outline-none focus:border-[#00ff9d]"
           >
-            <option value="all">All ({projects.length})</option>
+            <option value="all">All Active ({activeProjectsCount})</option>
             <option value="published">Published</option>
             <option value="pending">Pending</option>
             <option value="draft">Draft</option>
             <option value="rejected">Rejected</option>
+            <option value="archived">Archived ({archivedProjectsCount})</option>
           </select>
         </div>
 
@@ -217,7 +282,7 @@ export const ProjectManagerTab: React.FC = () => {
           <select
             value={categoryFilter}
             onChange={(e) => setCategoryFilter(e.target.value)}
-            className="bg-black/50 border border-white/10 rounded-xl px-3 py-2 text-xs font-mono text-white focus:outline-none focus:border-[#00ff9d] max-w-[180px] truncate"
+            className="bg-black/50 border border-white/10 rounded-xl px-3 py-2 text-xs font-mono text-white focus:outline-none focus:border-[#00ff9d] max-w-[200px] truncate"
           >
             <option value="all">All Categories</option>
             {flatSubcategories.map((sub) => (
@@ -235,6 +300,7 @@ export const ProjectManagerTab: React.FC = () => {
           <table className="w-full text-left text-xs font-mono">
             <thead>
               <tr className="border-b border-white/10 bg-white/[0.02] text-white/40 uppercase text-[10px]">
+                <th className="py-3.5 px-3 font-semibold w-14">Order</th>
                 <th className="py-3.5 px-4 font-semibold">Media & Title</th>
                 <th className="py-3.5 px-4 font-semibold">Format</th>
                 <th className="py-3.5 px-4 font-semibold">Category</th>
@@ -246,16 +312,38 @@ export const ProjectManagerTab: React.FC = () => {
             <tbody className="divide-y divide-white/5">
               {filteredProjects.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-12 text-center text-white/40 font-mono">
+                  <td colSpan={7} className="py-12 text-center text-white/40 font-mono">
                     No projects found matching current criteria.
                   </td>
                 </tr>
               ) : (
-                filteredProjects.map((project) => {
+                filteredProjects.map((project, idx) => {
                   const matchingSub = flatSubcategories.find((s) => s.id === project.category_id);
 
                   return (
                     <tr key={project.id} className="hover:bg-white/[0.02] transition-colors group">
+                      {/* Order Up/Down */}
+                      <td className="py-3 px-3">
+                        <div className="flex items-center gap-1">
+                          <button
+                            onClick={() => reorderProject(project.id, 'up')}
+                            disabled={idx === 0}
+                            className="w-6 h-6 rounded bg-white/5 hover:bg-white/10 text-white/60 hover:text-white disabled:opacity-20 flex items-center justify-center cursor-pointer"
+                            title="Move Up"
+                          >
+                            <i className="fas fa-chevron-up text-[9px]"></i>
+                          </button>
+                          <button
+                            onClick={() => reorderProject(project.id, 'down')}
+                            disabled={idx === filteredProjects.length - 1}
+                            className="w-6 h-6 rounded bg-white/5 hover:bg-white/10 text-white/60 hover:text-white disabled:opacity-20 flex items-center justify-center cursor-pointer"
+                            title="Move Down"
+                          >
+                            <i className="fas fa-chevron-down text-[9px]"></i>
+                          </button>
+                        </div>
+                      </td>
+
                       {/* Media & Title */}
                       <td className="py-3 px-4">
                         <div className="flex items-center gap-3">
@@ -265,10 +353,18 @@ export const ProjectManagerTab: React.FC = () => {
                             className="w-10 h-10 rounded-lg object-cover bg-zinc-900 border border-white/10 shrink-0"
                           />
                           <div>
-                            <p className="font-sans font-bold text-white group-hover:text-[#00ff9d] transition-colors text-xs">
-                              {project.title}
-                            </p>
+                            <div className="flex items-center gap-2">
+                              <p className="font-sans font-bold text-white group-hover:text-[#00ff9d] transition-colors text-xs">
+                                {project.title}
+                              </p>
+                              {project.archived_at && (
+                                <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[8px] font-mono uppercase">
+                                  Archived
+                                </span>
+                              )}
+                            </div>
                             <p className="text-[10px] text-white/40 font-mono truncate max-w-xs">
+                              {project.client_name ? `${project.client_name} • ` : ''}
                               {project.description || 'No description provided'}
                             </p>
                           </div>
@@ -299,14 +395,14 @@ export const ProjectManagerTab: React.FC = () => {
                       <td className="py-3 px-4 text-center">
                         <button
                           onClick={() => toggleFeatured(project.id)}
-                          className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
+                          className={`w-8 h-8 rounded-lg inline-flex items-center justify-center transition-colors cursor-pointer ${
                             project.is_featured
                               ? 'text-[#00ff9d] bg-[#00ff9d]/10 border border-[#00ff9d]/30'
                               : 'text-white/20 hover:text-white/60'
                           }`}
                           title="Toggle Featured"
                         >
-                          <i className={`fas fa-star text-xs`}></i>
+                          <i className="fas fa-star text-xs"></i>
                         </button>
                       </td>
 
@@ -315,12 +411,12 @@ export const ProjectManagerTab: React.FC = () => {
                         <button
                           onClick={() => togglePublish(project.id)}
                           className={`px-2.5 py-1 rounded-full text-[9px] font-bold uppercase tracking-wider transition-all cursor-pointer ${
-                            project.is_published
+                            project.is_published && !project.archived_at
                               ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/30'
                               : 'bg-white/10 text-white/40 hover:text-white/70'
                           }`}
                         >
-                          {project.is_published ? 'Published' : 'Draft'}
+                          {project.archived_at ? 'Archived' : project.is_published ? 'Published' : 'Draft'}
                         </button>
                       </td>
 
@@ -344,6 +440,25 @@ export const ProjectManagerTab: React.FC = () => {
                           >
                             <i className="fas fa-copy text-[10px]"></i>
                           </button>
+
+                          {/* Archive / Restore */}
+                          {project.archived_at ? (
+                            <button
+                              onClick={() => restoreProject(project.id)}
+                              className="w-7 h-7 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 flex items-center justify-center transition-colors cursor-pointer"
+                              title="Restore Archived Project"
+                            >
+                              <i className="fas fa-rotate-left text-[10px]"></i>
+                            </button>
+                          ) : (
+                            <button
+                              onClick={() => archiveProject(project.id)}
+                              className="w-7 h-7 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 flex items-center justify-center transition-colors cursor-pointer"
+                              title="Archive Project"
+                            >
+                              <i className="fas fa-box-archive text-[10px]"></i>
+                            </button>
+                          )}
 
                           {/* Delete */}
                           <button
@@ -422,9 +537,20 @@ export const ProjectManagerTab: React.FC = () => {
 
               {/* Media URL */}
               <div>
-                <label className="block text-xs font-mono font-medium text-white/70 uppercase mb-1">
-                  External Media URL (MP4, YouTube, Vimeo, Drive) *
-                </label>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-xs font-mono font-medium text-white/70 uppercase">
+                    External Media URL (MP4, YouTube, Vimeo, Drive) *
+                  </label>
+                  {livePreview.isValid && (
+                    <button
+                      type="button"
+                      onClick={() => setShowModalPreview(!showModalPreview)}
+                      className="text-[10px] font-mono text-cyan-400 hover:underline cursor-pointer"
+                    >
+                      {showModalPreview ? 'Hide Media Preview' : 'Preview Media'}
+                    </button>
+                  )}
+                </div>
                 <input
                   type="url"
                   value={formData.media_url}
@@ -438,7 +564,26 @@ export const ProjectManagerTab: React.FC = () => {
                     Detected format: {livePreview.sourceType.toUpperCase()}
                   </p>
                 )}
+                {livePreview.warningMessage && (
+                  <div className="mt-2 p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-[10px] font-mono leading-relaxed">
+                    <i className="fas fa-triangle-exclamation mr-1.5"></i>
+                    {livePreview.warningMessage}
+                  </div>
+                )}
               </div>
+
+              {/* Live Media Preview Box */}
+              {showModalPreview && livePreview.isValid && (
+                <div className="rounded-2xl overflow-hidden border border-white/10 bg-black/80 max-h-64">
+                  <SmartMediaRenderer
+                    mediaUrl={formData.media_url}
+                    posterUrl={formData.poster_url || null}
+                    aspectRatio={formData.aspect_ratio}
+                    title={formData.title || 'Preview'}
+                    autoPlayInView={false}
+                  />
+                </div>
+              )}
 
               {/* Thumbnail / Poster URL */}
               <div>
@@ -489,6 +634,94 @@ export const ProjectManagerTab: React.FC = () => {
                   placeholder="Details about client, retention metrics, tools used (After Effects, Premiere, Cinema 4D)..."
                   className="w-full bg-black/50 border border-white/10 rounded-xl px-4 py-2.5 text-xs text-white placeholder-white/30 focus:outline-none focus:border-[#00ff9d]"
                 />
+              </div>
+
+              {/* Optional Case Study & Marketing Metadata */}
+              <div className="border border-white/10 rounded-2xl overflow-hidden bg-white/[0.01]">
+                <button
+                  type="button"
+                  onClick={() => setShowCaseStudyFields(!showCaseStudyFields)}
+                  className="w-full px-4 py-3 flex items-center justify-between text-xs font-mono text-white/80 hover:text-white cursor-pointer"
+                >
+                  <span>Optional Case Study & Client Metadata</span>
+                  <i className={`fas fa-chevron-${showCaseStudyFields ? 'up' : 'down'} text-[10px]`}></i>
+                </button>
+                {showCaseStudyFields && (
+                  <div className="p-4 pt-0 grid grid-cols-1 md:grid-cols-2 gap-3 border-t border-white/5">
+                    <div>
+                      <label className="block text-[10px] font-mono text-white/50 uppercase mb-1">
+                        Client / Brand Name
+                      </label>
+                      <input
+                        type="text"
+                        value={formData.client_name}
+                        onChange={(e) => setFormData({ ...formData, client_name: e.target.value })}
+                        placeholder="e.g. Apex Tech"
+                        className="w-full bg-black/50 border border-white/10 rounded-xl px-3 py-2 text-xs text-white placeholder-white/30 focus:outline-none focus:border-[#00ff9d]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-mono text-white/50 uppercase mb-1">
+                        Project Date / Year
+                      </label>
+                      <input
+                        type="text"
+                        value={formData.project_date}
+                        onChange={(e) => setFormData({ ...formData, project_date: e.target.value })}
+                        placeholder="e.g. Q4 2025"
+                        className="w-full bg-black/50 border border-white/10 rounded-xl px-3 py-2 text-xs text-white placeholder-white/30 focus:outline-none focus:border-[#00ff9d]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-mono text-white/50 uppercase mb-1">
+                        Role & Deliverables
+                      </label>
+                      <input
+                        type="text"
+                        value={formData.role_deliverables}
+                        onChange={(e) => setFormData({ ...formData, role_deliverables: e.target.value })}
+                        placeholder="e.g. Lead Motion Designer — 3x 15s Ad Cutdowns"
+                        className="w-full bg-black/50 border border-white/10 rounded-xl px-3 py-2 text-xs text-white placeholder-white/30 focus:outline-none focus:border-[#00ff9d]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-mono text-white/50 uppercase mb-1">
+                        Tools / Software Used
+                      </label>
+                      <input
+                        type="text"
+                        value={formData.tools_used}
+                        onChange={(e) => setFormData({ ...formData, tools_used: e.target.value })}
+                        placeholder="e.g. After Effects, Premiere Pro, Illustrator"
+                        className="w-full bg-black/50 border border-white/10 rounded-xl px-3 py-2 text-xs text-white placeholder-white/30 focus:outline-none focus:border-[#00ff9d]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-mono text-white/50 uppercase mb-1">
+                        Project Goal
+                      </label>
+                      <input
+                        type="text"
+                        value={formData.project_goal}
+                        onChange={(e) => setFormData({ ...formData, project_goal: e.target.value })}
+                        placeholder="e.g. Product launch awareness"
+                        className="w-full bg-black/50 border border-white/10 rounded-xl px-3 py-2 text-xs text-white placeholder-white/30 focus:outline-none focus:border-[#00ff9d]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-mono text-white/50 uppercase mb-1">
+                        Outcome / Result Note
+                      </label>
+                      <input
+                        type="text"
+                        value={formData.outcome}
+                        onChange={(e) => setFormData({ ...formData, outcome: e.target.value })}
+                        placeholder="e.g. Delivered for multi-channel campaign"
+                        className="w-full bg-black/50 border border-white/10 rounded-xl px-3 py-2 text-xs text-white placeholder-white/30 focus:outline-none focus:border-[#00ff9d]"
+                      />
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Toggles */}
@@ -574,3 +807,4 @@ export const ProjectManagerTab: React.FC = () => {
 };
 
 export default ProjectManagerTab;
+

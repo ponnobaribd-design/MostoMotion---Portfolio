@@ -180,7 +180,6 @@ export const PORTFOLIO: PortfolioItem[] = [
 export const SOCIAL_LINKS: SocialLink[] = [
   { platform: "LinkedIn", url: "https://www.linkedin.com/in/mostomotion/", icon: "fa-linkedin-in" },
   { platform: "YouTube", url: "https://www.youtube.com/@mosto.motion/videos", icon: "fa-youtube" },
-  { platform: "Behance", url: "https://www.behance.net/mostobd", icon: "fa-behance" },
   { platform: "Telegram", url: "https://t.me/Kochimosto", icon: "fa-telegram" },
   { platform: "Upwork", url: "https://www.upwork.com/freelancers/~01f4303787067d6f94", icon: "fa-upwork" }
 ];
