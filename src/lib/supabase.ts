@@ -1,8 +1,10 @@
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import { Project, Category, UserProfile, WebsiteContentItem, SocialLinkItem } from '../types/cms';
 
-const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || '';
-const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY || '';
+const supabaseUrl = (
+  import.meta.env.VITE_SUPABASE_URL || 'https://emoobsjcwvpsoiwebkawp.supabase.co'
+).trim();
+const supabaseAnonKey = (import.meta.env.VITE_SUPABASE_ANON_KEY || '').trim();
 
 export const isSupabaseConfigured = (): boolean => {
   return Boolean(
@@ -10,6 +12,8 @@ export const isSupabaseConfigured = (): boolean => {
     supabaseAnonKey &&
     supabaseUrl.startsWith('https://') &&
     supabaseUrl.includes('.supabase.co') &&
+    supabaseUrl !== 'https://your-project-id.supabase.co' &&
+    supabaseAnonKey !== 'your-anon-public-key' &&
     supabaseAnonKey.length > 20
   );
 };
